@@ -7,6 +7,8 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from solar_display import daylight_times, veil_icon, veiled_sky
+
 DAYS = ('Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim')
 
 
@@ -25,8 +27,8 @@ def ensemble(frames, index):
 
 def weather(code, night=False):
     if pd.isna(code): return '…', 'Conditions indisponibles'
-    if code == 0: return ('🌙' if night else '☀️'), 'Ciel dégagé'
-    if code == 1: return ('🌙' if night else '🌤️'), 'Peu nuageux'
+    if code == 0: return ('🌙', 'Ciel serein') if night else ('☀️', 'Ciel dégagé')
+    if code == 1: return ('☁️' if night else '🌤️'), 'Peu nuageux'
     if code == 2: return ('☁️' if night else '🌤️'), 'Partiellement nuageux'
     if code == 3: return '☁️', 'Couvert'
     if code <= 48: return '🌫️', 'Brouillard'
@@ -82,9 +84,8 @@ def measure(value, unit, precision=0):
     return '—' if pd.isna(value) else f'{value:.{precision}f}{unit}'.replace('.', ',')
 
 
-def local_banner_sky(conditions, observation, condition_hour):
+def local_banner_sky(conditions, observation, condition_hour, night):
     code, asset, condition = station_condition(conditions)
-    night = conditions.get('daylight') == 0
     source = f'Estimation du ciel à {condition_hour:%H:%M}'
     if observation:
         observed_code, description, observation_source = observation
@@ -92,6 +93,8 @@ def local_banner_sky(conditions, observation, condition_hour):
         if observed_code is not None:
             code, asset, condition = station_condition({'code': observed_code})
             condition = description or condition
+    if (not observation or observation[0] is None) and code in (0, 1, 2, 3) and veiled_sky(conditions):
+        return veil_icon(night), 'Ciel voilé', source
     if night and code == 0 and condition == 'Ciel clair':
         condition = 'Ciel serein'
     icon, _ = weather(code, night=night)
@@ -103,13 +106,14 @@ def local_banner_sky(conditions, observation, condition_hour):
     return icon, condition, source
 
 
-def hero(target, location, heading, row, conditions, observation, condition_hour, *, reves_sky=None):
-    icon, condition, source = reves_sky or local_banner_sky(conditions, observation, condition_hour)
+def hero(target, location, heading, row, conditions, observation, condition_hour, *,
+         reves_sky=None, night=False, background='day'):
+    icon, condition, source = reves_sky or local_banner_sky(conditions, observation, condition_hour, night)
     temp = measure(row.get('temp', float('nan')), ' °C', 1)
     feel = measure(row.get('feel', float('nan')), ' °C', 1)
     feel_source = row.get('feel_source', '')
     feel_note = f'<div class="sub">{html.escape(feel_source)}</div>' if feel_source else ''
-    target.markdown(f'''<div class="hero"><h1>Météo</h1>
+    target.markdown(f'''<div class="hero hero-{background}"><h1>Météo</h1>
     <div class="sub">{html.escape(location)}</div>
     <div class="sub">© 2026 David Vergucht</div>
     <div class="sub">{html.escape(heading)} · Heure belge</div>
@@ -118,8 +122,8 @@ def hero(target, location, heading, row, conditions, observation, condition_hour
     <div class="sub">{html.escape(source)}</div></div>''', unsafe_allow_html=True)
 
 
-def summary_icon(code, icon, label):
-    asset = {1: 'peu_nuageux', 2: 'partiellement_nuageux'}.get(code)
+def summary_icon(code, icon, label, night=False):
+    asset = {1: 'peu_nuageux', 2: 'partiellement_nuageux'}.get(code) if not night else None
     if asset:
         try:
             return (f'<img src="data:image/png;base64,{station_icon(asset)}" '
@@ -130,7 +134,37 @@ def summary_icon(code, icon, label):
     return f'<span title="{html.escape(label)}">{icon}</span>'
 
 
-def render_summary(week, days):
+def period_summary_icon(hours, start, end, sunrise, sunset):
+    lit_start, lit_end = max(start, sunrise), min(end, sunset)
+    night = lit_start >= lit_end
+    if night:
+        sample = hours.loc[(hours.index >= start) & (hours.index < end)]
+    else:
+        # The weather code describes the hour at its timestamp. Sunshine duration
+        # is accumulated over the preceding hour.
+        sample = hours.loc[(hours.index >= lit_start.floor('h')) & (hours.index < lit_end)]
+    codes = sample['code'].mode()
+    code = codes.iloc[-1] if not codes.empty else float('nan')
+    if pd.notna(code) and code in (0, 1, 2, 3):
+        if veiled_sky(sample.mean(numeric_only=True)):
+            return veil_icon(night)
+    if not night and (pd.isna(code) or code in (0, 1, 2, 3)):
+        sun = hours['sun']
+        sunshine = 0.0
+        for valid_at, seconds in sun.dropna().items():
+            hour_start = valid_at - pd.Timedelta(hours=1)
+            overlap = max(0, (min(valid_at, lit_end) - max(hour_start, lit_start)).total_seconds())
+            sunshine += min(max(0, seconds), overlap)
+        daytime = (lit_end - lit_start).total_seconds()
+        if sunshine >= daytime * .7:
+            code = 0
+        elif sunshine >= min(2700, daytime * .3) and (pd.isna(code) or code >= 2):
+            code = 2
+    icon, label = weather(code, night=night)
+    return summary_icon(code, icon, label, night)
+
+
+def render_summary(week, days, latitude, longitude):
     st.caption('Min. / max. · Soleil estimé · Précipitations · Rafales max.')
     for day in days:
         hours = week.loc[week.index.date == day.date()]
@@ -138,13 +172,10 @@ def render_summary(week, days):
         if hours.empty or hours['temp'].isna().all():
             cells.append('<span>Données indisponibles</span>')
         else:
-            periods = [hours.between_time('06:00', '11:59'), hours.between_time('12:00', '17:59')]
-            icons = []
-            for period in periods:
-                codes = period['code'].mode()
-                code = codes.iloc[0] if not codes.empty else float('nan')
-                icon, label = weather(code)
-                icons.append(summary_icon(code, icon, label))
+            sunrise, sunset = daylight_times(latitude, longitude, day)
+            six, noon, eighteen = (day.replace(hour=hour) for hour in (6, 12, 18))
+            periods = [(min(six, sunrise), noon), (noon, max(eighteen, sunset))]
+            icons = [period_summary_icon(hours, start, end, sunrise, sunset) for start, end in periods]
             cells += [
                 ' → '.join(icons),
                 f'{measure(hours.temp.min(), "°")} / {measure(hours.temp.max(), "°")}',

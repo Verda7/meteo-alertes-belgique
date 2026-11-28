@@ -2,8 +2,8 @@
 
 import pandas as pd
 import requests
-from astral import Observer
-from astral.sun import elevation
+
+from solar_display import daylight_times, veil_icon, veiled_sky
 
 REVES_COORDINATES = (50.5384, 4.4523)
 STATION_MODELS = ('best_match', 'ecmwf_ifs04', 'icon_eu', 'meteofrance_arome_france_hd')
@@ -62,6 +62,8 @@ def station_forecast(load_model, valid_at):
     combined = pd.concat(rows, ignore_index=True)
     fields = ['rh', 'temp', 'dew', 'wind', 'gust', 'rain', 'rain_probability', 'cape', 'sun', 'cloud']
     forecast = combined[fields].mean().fillna({'cloud': 80}).fillna(0)
+    for field in ('highcloud', 'midcloud', 'lowcloud'):
+        forecast[field] = combined[field].mean()
     forecast['code'] = int(combined['code'].median().round())
     return forecast
 
@@ -83,7 +85,8 @@ def clear_forecast(forecast):
 
 
 def reves_banner_sky(load_model, observation, now, valid_at):
-    night = elevation(Observer(*REVES_COORDINATES), now.to_pydatetime()) < -0.833
+    sunrise, sunset = daylight_times(*REVES_COORDINATES, now)
+    night = not sunrise <= now < sunset
     if observation and observation[0] is not None:
         code, description, source = observation
         icon, label = OBSERVED_CONDITIONS[code]
@@ -104,6 +107,8 @@ def reves_banner_sky(load_model, observation, now, valid_at):
         and forecast['wind'] <= 10
     ):
         return '🌫️', 'Brume / brouillard possible', source
+    if code in (0, 1, 2, 3) and veiled_sky(forecast):
+        return veil_icon(night), 'Ciel voilé', source
     if night and code != 3 and clear_forecast(forecast):
         return '🌙', 'Ciel serein', source
     icon, label = FORECAST_CONDITIONS.get(code, ('…', 'Variable'))

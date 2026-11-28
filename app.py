@@ -16,6 +16,7 @@ from localities import DEFAULT_LOCALITY, search_localities
 from observations import (belgian_reports, charleroi_feel, closest_temperature,
                           nearby_observation, network_readings, reves_reading)
 from reves_sky import REVES_COORDINATES, reves_banner_sky
+from solar_display import daylight_times, sky_background
 from official import COLORS as IRM_COLORS, COLOR_INDICATORS, ZONES, current_warnings, official_feed
 from xml.etree.ElementTree import ParseError
 
@@ -43,11 +44,14 @@ CONDITION_MODELS = ('AROME HD', 'ICON-D2')
 OPENING_MODELS = ('AROME HD', 'ICON-D2', 'ECMWF IFS', 'ICON Global')
 WEEKLY_MODELS = ('AROME HD', 'ICON-D2', 'ICON-EU', 'ECMWF IFS')
 RADAR_URL = 'https://www.meteo.be/fr/meteo/previsions/precipitations'
+TEMPERATURE_MAP = 'https://maps.meteo-be.net/temperature/recent/bel-m/_latest.fr.png'
+REVES_WEBCAM = 'https://cams.meteo-be.net/reves/default/_latest.jpg'
 PARAMS = {
     'temperature_2m':'temp', 'apparent_temperature':'feel', 'sunshine_duration':'sun', 'relative_humidity_2m':'rh',
     'dew_point_2m':'dew', 'precipitation':'rain', 'snowfall':'snow',
     'precipitation_probability':'rain_probability', 'wind_speed_10m':'wind', 'wind_gusts_10m':'gust',
-    'is_day':'daylight', 'cloud_cover_low':'lowcloud', 'cloud_cover':'cloud',
+    'is_day':'daylight', 'cloud_cover_low':'lowcloud', 'cloud_cover_mid':'midcloud',
+    'cloud_cover_high':'highcloud', 'cloud_cover':'cloud',
     'visibility':'visibility', 'weather_code':'code',
     'soil_temperature_0cm':'ground', 'rain':'liquid', 'showers':'showers', 'cape':'cape',
 }
@@ -67,6 +71,12 @@ CSS = '''
 [data-testid="stMainBlockContainer"], .block-container{padding-top:3.5rem!important}
 #MainMenu,footer{visibility:hidden}
 .hero{background:linear-gradient(155deg,#0856d6,#0b398c 62%,#102349);color:white;border-radius:22px;padding:22px 24px;margin:0 0 18px;box-shadow:0 10px 30px #09182720}
+.hero.hero-dawn{background:linear-gradient(155deg,#274e96,#465e99 55%,#80516d)}
+.hero.hero-dusk{background:linear-gradient(155deg,#182f68,#4a417e 58%,#824760)}
+.hero.hero-night{background:linear-gradient(155deg,#122750,#101d3d 63%,#0a132b)}
+.veil-icon{position:relative;display:inline-block;line-height:1.1}
+.veil-icon::after{content:"";position:absolute;left:7%;right:3%;top:44%;height:30%;
+    background:linear-gradient(to bottom,#f0f6ffa8 0 27%,transparent 27% 42%,#e5eef8cf 42% 71%,transparent 71% 82%,#eef5ff9c 82%);border-radius:50%;pointer-events:none}
 .hero .eyebrow{font-size:12px;letter-spacing:2px;color:#a8d8ec;font-weight:800}
 .hero h1{font-size:clamp(23px,4vw,34px);line-height:1.16;margin:7px 0;color:#fff!important}
 .hero .sub{color:#e6efff;font-size:15px;margin:4px 0}
@@ -210,7 +220,8 @@ def open_model(endpoint, model, latitude, longitude):
     base={'latitude':latitude,'longitude':longitude,'timezone':'Europe/Brussels','timeformat':'unixtime','forecast_days':7,
           'models':model,'wind_speed_unit':'kmh','temperature_unit':'celsius','precipitation_unit':'mm'}
     # Reduce fields progressively: not every model supports every variable.
-    groups=[list(PARAMS),[x for x in PARAMS if x not in ('visibility','dew_point_2m','cloud_cover_low')],
+    groups=[list(PARAMS),[x for x in PARAMS if x not in ('cloud_cover_mid','cloud_cover_high')],
+            [x for x in PARAMS if x not in ('visibility','dew_point_2m','cloud_cover_low','cloud_cover_mid','cloud_cover_high')],
             ['temperature_2m','apparent_temperature','sunshine_duration','is_day','relative_humidity_2m','precipitation','rain','snowfall','wind_speed_10m','wind_gusts_10m','weather_code','cloud_cover'],
             ['temperature_2m','precipitation','wind_gusts_10m']]
     reasons=[]
@@ -471,8 +482,10 @@ def live_hero():
         heading = f'Estimation locale · {current_hour:%d/%m à %H:%M}'
         values = ensemble([all_datasets[name] for name in OPENING_MODELS if name in all_datasets],
                           hour_index).iloc[0]
+    sunrise, sunset = daylight_times(latitude, longitude, current_time)
     render_forecast_hero(st, locality.name, heading, values, conditions, observation, sky_hour,
-                         reves_sky=reves_sky)
+                         reves_sky=reves_sky, night=not sunrise <= current_time < sunset,
+                         background=sky_background(current_time, sunrise, sunset))
 
 
 with hero:
@@ -504,13 +517,31 @@ if max_level:
     banner(f'⚠️ **Risques à surveiller** : {risks}')
 elif datasets:st.success('✅ Aucun signal de danger détecté dans les paramètres actuellement disponibles.')
 
-summary_tab, graphs_tab, radar_tab, public_tab, vigilance_tab, irm_tab = st.tabs(
-    ['Résumé 7 jours', 'Graphiques 7 jours', 'Radar pluie', 'Bulletin',
+live_tab, summary_tab, graphs_tab, radar_tab, public_tab, vigilance_tab, irm_tab = st.tabs(
+    ['En direct', 'Résumé 7 jours', 'Graphiques 7 jours', 'Radar pluie', 'Bulletin',
      'Vigilance locale', 'Alertes IRM']
 )
 
+@st.fragment(run_every=60)
+def render_live_media():
+    minute = int(pd.Timestamp.now(tz=TZ).timestamp()) // 60
+    for title, url in (('Températures mesurées en Belgique', TEMPERATURE_MAP),
+                       ('Webcam de Rèves', REVES_WEBCAM)):
+        st.subheader(title)
+        st.markdown(
+            f'<img src="{url}?minute={minute}" alt="{title}" loading="lazy" '
+            'style="display:block;width:100%;max-width:900px;height:auto;margin:auto">',
+            unsafe_allow_html=True,
+        )
+    st.caption('[Carte des températures](https://meteo-be.net/en/map-temperatures-in-belgium) · '
+               '[Webcam de Rèves](https://reves.meteo-be.net/) · Meteo-BE.net / BMCB')
+
+
+with live_tab:
+    render_live_media()
+
 with summary_tab:
-    render_summary(week, days)
+    render_summary(week, days, latitude, longitude)
 
 with graphs_tab:
     render_charts(week, days)
