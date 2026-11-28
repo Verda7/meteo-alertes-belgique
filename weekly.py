@@ -142,7 +142,7 @@ def period_summary_icon(hours, start, end, sunrise, sunset):
     else:
         # The weather code describes the hour at its timestamp. Sunshine duration
         # is accumulated over the preceding hour.
-        sample = hours.loc[(hours.index >= lit_start.floor('h')) & (hours.index < lit_end)]
+        sample = hours.loc[(hours.index >= pd.Timestamp(lit_start).floor('h')) & (hours.index < lit_end)]
     codes = sample['code'].mode()
     code = codes.iloc[-1] if not codes.empty else float('nan')
     if pd.notna(code) and code in (0, 1, 2, 3):
