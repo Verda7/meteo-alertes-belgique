@@ -15,6 +15,7 @@ from weekly import ensemble, hero as render_forecast_hero, render_summary, rende
 from localities import DEFAULT_LOCALITY, search_localities
 from observations import (belgian_reports, charleroi_feel, closest_temperature,
                           nearby_observation, network_readings, reves_reading)
+from reves_sky import REVES_COORDINATES, reves_banner_sky
 from official import COLORS as IRM_COLORS, COLOR_INDICATORS, ZONES, current_warnings, official_feed
 from xml.etree.ElementTree import ParseError
 
@@ -433,8 +434,17 @@ def live_hero():
         sky_hour = current_hour
         conditions = sky.loc[sky_hour]
     reports = belgian_reports()
-    observation = nearby_observation(reports, latitude, longitude, current_time)
     is_reves_area = locality.name.casefold() in {'rèves', 'frasnes-lez-gosselies', 'les bons villers'}
+    if is_reves_area:
+        reves_observation = nearby_observation(
+            [report for report in reports if report.get('icaoId') == 'EBCI'],
+            *REVES_COORDINATES, current_time,
+        )
+        reves_sky = reves_banner_sky(open_model, reves_observation, current_time, next_hour)
+        observation = None
+    else:
+        reves_sky = None
+        observation = nearby_observation(reports, latitude, longitude, current_time)
     reading = reves_reading() if is_reves_area else None
     measured = None
     if reading and pd.Timedelta(minutes=-2) <= current_time - reading[0] <= pd.Timedelta(minutes=30):
@@ -461,7 +471,8 @@ def live_hero():
         heading = f'Estimation locale · {current_hour:%d/%m à %H:%M}'
         values = ensemble([all_datasets[name] for name in OPENING_MODELS if name in all_datasets],
                           hour_index).iloc[0]
-    render_forecast_hero(st, locality.name, heading, values, conditions, observation, sky_hour)
+    render_forecast_hero(st, locality.name, heading, values, conditions, observation, sky_hour,
+                         reves_sky=reves_sky)
 
 
 with hero:

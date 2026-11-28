@@ -82,7 +82,7 @@ def measure(value, unit, precision=0):
     return '—' if pd.isna(value) else f'{value:.{precision}f}{unit}'.replace('.', ',')
 
 
-def hero(target, location, heading, row, conditions, observation, condition_hour):
+def local_banner_sky(conditions, observation, condition_hour):
     code, asset, condition = station_condition(conditions)
     night = conditions.get('daylight') == 0
     source = f'Estimation du ciel à {condition_hour:%H:%M}'
@@ -100,6 +100,11 @@ def hero(target, location, heading, row, conditions, observation, condition_hour
             icon = f'<img src="data:image/png;base64,{station_icon(asset)}" alt="" style="width:1.4em;height:1.4em;object-fit:contain">'
         except OSError:
             pass
+    return icon, condition, source
+
+
+def hero(target, location, heading, row, conditions, observation, condition_hour, *, reves_sky=None):
+    icon, condition, source = reves_sky or local_banner_sky(conditions, observation, condition_hour)
     temp = measure(row.get('temp', float('nan')), ' °C', 1)
     feel = measure(row.get('feel', float('nan')), ' °C', 1)
     feel_source = row.get('feel_source', '')
