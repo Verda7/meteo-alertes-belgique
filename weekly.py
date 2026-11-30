@@ -264,10 +264,14 @@ def render_day(week, now, latitude, longitude, fog, observed_icon, frames):
             caption = 'Max. de l’après-midi' if afternoon else 'Min. de la nuit'
             temperature, feel = period_temperature(week, start, end, 'max' if afternoon else 'min')
 
-        if start <= now < end and observed_icon:
+        daytime_card = label in ('Matin', 'À l’aube', 'Après-midi')
+        after_daylight = daytime_card and now >= sunset and start < sunset
+        if start <= now < end and observed_icon and (not daytime_card or sunrise <= now < sunset):
             icon = observed_icon
         else:
-            icon = period_summary_icon(week, max(start, current_hour), end, sunrise, sunset, fog,
+            icon_start = start if after_daylight else max(start, current_hour)
+            icon_end = min(end, sunset) if after_daylight else end
+            icon = period_summary_icon(week, icon_start, icon_end, sunrise, sunset, fog,
                                        representative=True)
         if label == 'Nuit':
             previous_evening = start - pd.DateOffset(days=1)
