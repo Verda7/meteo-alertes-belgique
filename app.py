@@ -101,6 +101,9 @@ CSS = '''
     border-radius:14px;background:#12182b;border:1px solid #263244;color:#fff;text-align:center}
 .day-period strong{font-size:clamp(10px,3.1vw,15px)}
 .day-period .weather-icon{--icon-size:clamp(28px,9vw,42px)}
+.day-period .period-temperature,.day-period .period-feel{font-size:.86rem;line-height:1.35;color:#e2e8fa}
+.day-period .period-temperature b{display:block;color:#fff;font-size:1.12rem;font-variant-numeric:tabular-nums}
+@media(max-width:520px){.day-periods{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .day-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .day-card{background:#12182b;border:1px solid #263244;border-radius:18px;color:#fff;padding:13px;text-align:center}
 .day-card b{display:block;font-size:16px}.day-card strong{display:block;font-size:22px;margin-top:7px}
@@ -225,7 +228,6 @@ def make_public_bulletin(alerts, start, end, locality_label):
         '⚠️ BULLETIN D’AVERTISSEMENTS ⚠️',
         '',
         f'📍 {locality_label}',
-        '',
         '',
         intro + ' '.join(sentences),
         '',
@@ -551,6 +553,7 @@ week_index = pd.date_range(first_day, first_day + pd.DateOffset(days=7), freq='h
 weekly_frames = [all_datasets[name] for name in WEEKLY_MODELS if name in all_datasets]
 week = ensemble(weekly_frames, week_index)
 forecast_fog = fog_hours(weekly_frames, start)
+day_fog = fog_hours(weekly_frames, start, confirmed_only=True)
 datasets = {}
 rain_datasets = {}
 for name in VIGILANCE_MODELS:
@@ -568,7 +571,7 @@ alerts = analyze(datasets, rain_datasets)
 peaks = {key: max((item['level'] for item in alerts[key]), default=0) for key, _, _ in EVENTS}
 max_level = max(peaks.values(), default=0)
 with day_content:
-    render_day(week, now, latitude, longitude, forecast_fog)
+    render_day(week, now, latitude, longitude, day_fog)
 
 with day_alerts:
     st.markdown(f'**{len(datasets)} source(s) active(s)** · Mis à jour à {now.strftime("%H:%M")} · Analyse sur {24 if horizon=="24 heures" else 48} h')
@@ -692,11 +695,11 @@ with public_tab:
         st.info('Aucun risque détecté sur la période avec les données disponibles.')
     else:
         title, rest = public_text.split('\n\n', 1)
-        place, body = rest.split('\n\n\n', 1)
+        place, body = rest.split('\n\n', 1)
         with st.container(key='bulletin_card'):
             st.markdown(
                 f'<div class="bulletin-title">{html.escape(title)}</div>'
-                f'<div class="bulletin-body">{html.escape(place)}<br><br><br>{html.escape(body)}</div>',
+                f'<div class="bulletin-body">{html.escape(place)}<br><br>{html.escape(body)}</div>',
                 unsafe_allow_html=True,
             )
         st.download_button('Télécharger le bulletin public (.txt)', data=public_text,
