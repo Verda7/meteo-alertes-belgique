@@ -102,6 +102,7 @@ CSS = '''
 .day-period{display:flex;flex-direction:column;align-items:center;gap:7px;padding:11px 2px;
     border-radius:14px}
 .day-period strong{font-size:clamp(10px,3.1vw,15px)}
+.day-period .period-date{font-size:.76rem;color:#dbeaff}
 .day-period .weather-icon{--icon-size:clamp(28px,9vw,42px)}
 .day-period .period-temperature,.day-period .period-feel{font-size:.86rem;line-height:1.35;color:#e2e8fa}
 .day-period .period-temperature b{display:block;color:#fff;font-size:1.12rem;font-variant-numeric:tabular-nums}
@@ -450,13 +451,13 @@ def locality_suggestions(query):
         return []
 
 
-hero = st.container()
+hero = st.empty()
 day_tab, summary_tab, graphs_tab, live_tab, radar_tab, public_tab, vigilance_tab, irm_tab = st.tabs(
     ['🏠 Jour', '🗓️ Résumé 7j', '📈 Graphiques',
      'En direct', 'Radar pluie', 'Avertissements', 'Vigilance locale', 'Alertes IRM']
 )
 
-day_content = day_tab.container()
+day_content = day_tab.empty()
 day_alerts = day_tab.container()
 day_controls = day_tab.container()
 with day_controls:
@@ -487,9 +488,7 @@ with st.spinner('Analyse des prévisions en cours…'):
         except (ValueError, requests.RequestException, TypeError) as exc:
             errors[name] = str(exc)[:220]
 
-@st.fragment(run_every=60)
-def live_hero():
-    current_time = pd.Timestamp.now(tz=TZ)
+def render_live_hero(current_time):
     current_hour = current_time.tz_convert('UTC').floor('h').tz_convert(TZ)
     hour_index = pd.DatetimeIndex([current_hour])
     next_hour = current_hour + pd.Timedelta(hours=1)
@@ -503,6 +502,7 @@ def live_hero():
         conditions = sky.loc[sky_hour]
     reports = belgian_reports()
     is_reves_area = locality.name.casefold() in {'rèves', 'frasnes-lez-gosselies', 'les bons villers'}
+    reves_observation = None
     if is_reves_area:
         reves_observation = nearby_observation(
             [report for report in reports if report.get('icaoId') == 'EBCI'],
@@ -540,13 +540,13 @@ def live_hero():
         values = ensemble([all_datasets[name] for name in OPENING_MODELS if name in all_datasets],
                           hour_index).iloc[0]
     sunrise, sunset = daylight_times(latitude, longitude, current_time)
-    render_forecast_hero(st, locality.name, heading, values, conditions, observation, sky_hour,
+    icon = render_forecast_hero(st, locality.name, heading, values, conditions, observation, sky_hour,
                          reves_sky=reves_sky, night=not sunrise <= current_time < sunset,
                          background=sky_background(current_time, sunrise, sunset))
 
+    sky_observation = reves_observation if is_reves_area else observation
+    return icon if sky_observation and sky_observation[0] is not None else None
 
-with hero:
-    live_hero()
 
 first_day = now.normalize()
 days = pd.date_range(first_day, periods=7, freq='D')
@@ -554,7 +554,6 @@ week_index = pd.date_range(first_day, first_day + pd.DateOffset(days=7), freq='h
 weekly_frames = [all_datasets[name] for name in WEEKLY_MODELS if name in all_datasets]
 week = ensemble(weekly_frames, week_index)
 forecast_fog = fog_hours(weekly_frames, start)
-day_fog = fog_hours(weekly_frames, start, confirmed_only=True)
 datasets = {}
 rain_datasets = {}
 for name in VIGILANCE_MODELS:
@@ -571,8 +570,18 @@ mode = 'Prudente'
 alerts = analyze(datasets, rain_datasets)
 peaks = {key: max((item['level'] for item in alerts[key]), default=0) for key, _, _ in EVENTS}
 max_level = max(peaks.values(), default=0)
-with day_content:
-    render_day(week, now, latitude, longitude, day_fog)
+@st.fragment(run_every=60)
+def render_live_day():
+    current_time = pd.Timestamp.now(tz=TZ)
+    with hero.container():
+        observed_icon = render_live_hero(current_time)
+    current_hour = current_time.tz_convert('UTC').floor('h').tz_convert(TZ)
+    day_fog = fog_hours(weekly_frames, current_hour, confirmed_only=True)
+    with day_content.container():
+        render_day(week, current_time, latitude, longitude, day_fog, observed_icon)
+
+
+render_live_day()
 
 with day_alerts:
     st.markdown(f'**{len(datasets)} source(s) active(s)** · Mis à jour à {now.strftime("%H:%M")} · Analyse sur {24 if horizon=="24 heures" else 48} h')

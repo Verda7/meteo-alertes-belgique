@@ -1,7 +1,7 @@
 """Synthèse publique et graphiques des prévisions horaires."""
 import base64
 import html
-from math import ceil, floor
+from math import ceil, copysign, floor
 from pathlib import Path
 
 import pandas as pd
@@ -85,6 +85,13 @@ def measure(value, unit, precision=0):
     return '—' if pd.isna(value) else f'{value:.{precision}f}{unit}'.replace('.', ',')
 
 
+def whole_degrees(value):
+    if pd.isna(value):
+        return '—'
+    rounded = int(copysign(floor(abs(value) + 0.5), value))
+    return f'{rounded} °C'
+
+
 def weather_icon(symbol, label, asset=None):
     title = html.escape(label)
     if asset:
@@ -116,8 +123,8 @@ def hero(target, location, heading, row, conditions, observation, condition_hour
     icon, condition, source = reves_sky or local_banner_sky(conditions, observation, condition_hour, night)
     if not icon.startswith('<span class="weather-icon"'):
         icon = weather_icon(icon, condition)
-    temp = measure(row.get('temp', float('nan')), ' °C', 1)
-    feel = measure(row.get('feel', float('nan')), ' °C', 1)
+    temp = whole_degrees(row.get('temp', float('nan')))
+    feel = whole_degrees(row.get('feel', float('nan')))
     feel_source = row.get('feel_source', '')
     feel_note = f'<div class="sub">{html.escape(feel_source)}</div>' if feel_source else ''
     target.markdown(f'''<div class="hero hero-{background}"><h1>Météo</h1>
@@ -127,6 +134,7 @@ def hero(target, location, heading, row, conditions, observation, condition_hour
     <div class="forecast-current"><div><div class="forecast-temperature">{temp}</div>
     <div class="forecast-feel">Ressenti {feel}{feel_note}</div><div class="forecast-condition">{html.escape(condition)}</div></div>{icon}</div>
     <div class="sub">{html.escape(source)}</div></div>''', unsafe_allow_html=True)
+    return icon
 
 
 def fog_icon():
@@ -138,8 +146,9 @@ def summary_icon(code, icon, label, night=False):
     return weather_icon(icon, label, asset)
 
 
-def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, require_fog_signal=False):
-    if ((fog >= start) & (fog < end)).any():
+def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representative=False):
+    fog_count = ((fog >= start) & (fog < end)).sum()
+    if fog_count and (not representative or 2 * fog_count >= (end - start) / pd.Timedelta(hours=1)):
         return fog_icon()
     lit_start, lit_end = max(start, sunrise), min(end, sunset)
     night = lit_start >= lit_end
@@ -150,7 +159,7 @@ def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, require_fog_
         # is accumulated over the preceding hour.
         sample = hours.loc[(hours.index >= pd.Timestamp(lit_start).floor('h')) & (hours.index < lit_end)]
     weather_codes = sample['code']
-    if require_fog_signal:
+    if representative:
         weather_codes = weather_codes[~weather_codes.isin([45, 48])]
     codes = weather_codes.mode()
     code = codes.iloc[-1] if not codes.empty else float('nan')
@@ -182,34 +191,67 @@ def period_temperature(week, start, end, selection):
     return sample.at[hour, 'temp'], sample.at[hour, 'feel']
 
 
-def render_day(week, now, latitude, longitude, fog):
-    day = now.normalize()
-    next_day = day + pd.DateOffset(days=1)
-    morning, noon, evening = (day.replace(hour=hour) for hour in (6, 12, 18))
-    sunrise, sunset = daylight_times(latitude, longitude, day)
-    next_sunrise, next_sunset = daylight_times(latitude, longitude, next_day)
+@st.cache_data(ttl=30 * 3600, max_entries=2048, show_spinner=False)
+def settled_dawn(latitude, longitude, sunrise, _week):
     hour = pd.Timedelta(hours=1)
-    at_18 = week[['temp', 'feel']].reindex([evening]).iloc[0]
-    periods = (
-        ('Matin', morning, noon, sunrise, sunset, 'Min. à l’aube',
-         period_temperature(week, sunrise - hour, sunrise + hour, 'min')),
-        ('Après-midi', noon, evening, sunrise, sunset, 'Max. de l’après-midi',
-         period_temperature(week, noon, evening, 'max')),
-        ('Soirée', evening, next_day, sunrise, sunset, 'À 18 h',
-         (at_18['temp'], at_18['feel'])),
-        ('Nuit', next_day, next_day.replace(hour=6), next_sunrise, next_sunset, 'Min. de la nuit',
-         period_temperature(week, next_day, next_day.replace(hour=6), 'min')),
-    )
+    temperature, feel = period_temperature(_week, sunrise - hour, sunrise + hour, 'min')
+    if pd.isna(temperature):
+        raise LookupError('Prévision à l’aube indisponible')
+    return temperature, feel
+
+
+def day_periods(now):
+    day = now.normalize()
+    periods = []
+    for date in (day, day + pd.DateOffset(days=1)):
+        for label, begin, end in (('Nuit', 0, 6), ('Matin', 6, 12),
+                                  ('Après-midi', 12, 18), ('Soirée', 18, 24)):
+            start = date.replace(hour=begin)
+            finish = date.replace(hour=end) if end < 24 else date + pd.DateOffset(days=1)
+            if now < finish:
+                periods.append((label, start, finish))
+    return periods[:4]
+
+
+def render_day(week, now, latitude, longitude, fog, observed_icon):
+    hour = pd.Timedelta(hours=1)
+    current_hour = now.tz_convert('UTC').floor('h').tz_convert(now.tzinfo)
     cards = []
-    for label, start, end, rise, sets, caption, (temperature, feel) in periods:
-        icon = period_summary_icon(week, start, end, rise, sets, fog, require_fog_signal=True)
+    for label, start, end in day_periods(now):
+        sunrise, sunset = daylight_times(latitude, longitude, start)
+        if label == 'Matin':
+            caption = 'Min. à l’aube'
+            if start > now:
+                label = 'À l’aube'
+            dawn_start, dawn_end = sunrise - hour, sunrise + hour
+            if now >= dawn_end:
+                try:
+                    temperature, feel = settled_dawn(latitude, longitude, sunrise, week)
+                except LookupError:
+                    temperature = feel = float('nan')
+            else:
+                temperature, feel = period_temperature(week, dawn_start, dawn_end, 'min')
+        elif label == 'Soirée':
+            caption = 'À 18 h'
+            temperature, feel = week[['temp', 'feel']].reindex([start]).iloc[0]
+        else:
+            afternoon = label == 'Après-midi'
+            caption = 'Max. de l’après-midi' if afternoon else 'Min. de la nuit'
+            temperature, feel = period_temperature(week, start, end, 'max' if afternoon else 'min')
+
+        if start <= now < end and observed_icon:
+            icon = observed_icon
+        else:
+            icon = period_summary_icon(week, max(start, current_hour), end, sunrise, sunset, fog,
+                                       representative=True)
+        date_label = f'<span class="period-date">{start:%d/%m}</span>' if start.date() != now.date() else ''
         cards.append(
-            f'<div class="day-period"><strong>{label}</strong>{icon}'
-            f'<div class="period-temperature">{caption}<b>{measure(temperature, " °C", 1)}</b></div>'
-            f'<div class="period-feel">Ressenti {measure(feel, " °C", 1)}</div></div>'
+            f'<div class="day-period"><strong>{label}</strong>{date_label}{icon}'
+            f'<div class="period-temperature">{caption}<b>{whole_degrees(temperature)}</b></div>'
+            f'<div class="period-feel">Ressenti {whole_degrees(feel)}</div></div>'
         )
     st.markdown('<div class="day-periods">' + ''.join(cards) + '</div>', unsafe_allow_html=True)
-    valid_at = now.tz_convert('UTC').floor('h').tz_convert(now.tzinfo) + pd.Timedelta(hours=1)
+    valid_at = current_hour + hour
     if valid_at not in week.index:
         st.info('Les prévisions de la prochaine heure sont indisponibles.')
         return
@@ -238,7 +280,14 @@ def fog_hours(frames, start, *, confirmed_only=False):
     one_hour = pd.Timedelta(hours=1)
     for frame in frames:
         forecast = frame.loc[frame['time'].ge(start)]
-        signal = pd.DatetimeIndex(forecast.loc[fog_levels(forecast).gt(0), 'time']).unique()
+        if confirmed_only:
+            code = forecast['code'].isin([45, 48])
+            low_visibility = forecast['visibility'].lt(1000)
+            dry = forecast['rain'].le(0.1) & forecast['snow'].le(0.1)
+            fog = code | (low_visibility & dry)
+        else:
+            fog = fog_levels(forecast).gt(0)
+        signal = pd.DatetimeIndex(forecast.loc[fog, 'time']).unique()
         if confirmed_only:
             adjacent = signal.isin(signal + one_hour) | signal.isin(signal - one_hour)
             persistent_hours = persistent_hours.union(signal[adjacent])
@@ -262,11 +311,12 @@ def render_summary(week, days, latitude, longitude, fog):
             periods = [(morning, noon), (noon, evening)]
             icons = [period_summary_icon(hours, start, end, sunrise, sunset, fog) for start, end in periods]
             day_fog = fog[fog.date == day.date()]
-            # Retain a night/evening signal if it lies outside the two daytime icons.
-            daytime_fog = ((day_fog >= morning) & (day_fog < evening)).any()
+            # Associate a night or evening signal with the nearest daytime period.
+            if (day_fog < morning).any():
+                icons[0] = fog_icon()
+            if (day_fog >= evening).any():
+                icons[1] = fog_icon()
             weather = ' → '.join(icons)
-            if len(day_fog) and not daytime_fog:
-                weather += ' ' + fog_icon()
             cells += [
                 weather,
                 f'{measure(hours.temp.min(), "°")} / {measure(hours.temp.max(), "°")}',
