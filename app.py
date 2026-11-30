@@ -96,7 +96,7 @@ CSS = '''
 .weather-icon{--icon-size:25px;width:var(--icon-size);height:var(--icon-size);font-size:var(--icon-size);
     display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;line-height:1}
 .weather-icon img{width:100%;height:100%;object-fit:contain}
-.day-periods{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.day-periods{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
 .day-period,.day-card{background:linear-gradient(145deg,#2e5d98,#244775);
     border:1px solid #6e91bd;color:#fff;text-align:center}
 .day-period{display:flex;flex-direction:column;align-items:center;gap:7px;padding:11px 2px;
@@ -476,17 +476,14 @@ start = now.tz_convert('UTC').floor('h').tz_convert(TZ)
 hours = 24 if horizon == '24 heures' else 48
 end = start + pd.Timedelta(hours=hours)
 all_datasets = {}
-errors = {}
 with st.spinner('Analyse des prévisions en cours…'):
     for name, (endpoint, model) in MODELS.items():
         try:
             frame = open_model(endpoint, model, latitude, longitude)
             if frame['temp'].notna().any():
                 all_datasets[name] = frame
-            else:
-                errors[name] = 'Aucune donnée à cet endroit.'
-        except (ValueError, requests.RequestException, TypeError) as exc:
-            errors[name] = str(exc)[:220]
+        except (ValueError, requests.RequestException, TypeError):
+            continue
 
 def render_live_hero(current_time):
     current_hour = current_time.tz_convert('UTC').floor('h').tz_convert(TZ)
@@ -715,12 +712,5 @@ with public_tab:
         st.download_button('Télécharger le bulletin public (.txt)', data=public_text,
                            file_name='bulletin_avertissements.txt', mime='text/plain')
 
-
-with st.expander('🔎 Diagnostic des données et limites',expanded=False):
-    for name,df in all_datasets.items():
-        fields=', '.join(k for k in ('temp','rain','snow','gust','rh','dew','visibility','lowcloud','code') if not series(df,k).empty)
-        st.write(f'**{name}** : {len(df)} échéances · {fields or "aucun paramètre"}')
-    for name,error in errors.items():st.warning(f'{name} : {error}')
-    st.caption('Verglas : estimation à partir de la température de l’air et de l’humidité/pluie, pas une observation de la chaussée. Brouillard : estimation si visibilité absente. Orages : codes météo, pas diagnostic convectif complet.')
 
 st.markdown('<div class="note" style="text-align:center;margin-top:30px;padding-top:17px;border-top:1px solid #8b9aad33">Données météo : Open-Meteo. Modèles selon disponibilité.<br>© 2026 David Vergucht — Tous droits réservés.<br>Outil indicatif : ne remplace pas les avertissements officiels de l’IRM.</div>',unsafe_allow_html=True)

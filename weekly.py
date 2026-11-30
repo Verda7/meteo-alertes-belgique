@@ -275,7 +275,7 @@ def render_day(week, now, latitude, longitude, fog, observed_icon, frames):
     st.markdown('<div class="day-periods">' + ''.join(cards) + '</div>', unsafe_allow_html=True)
     valid_at = current_hour + hour
     if valid_at not in week.index:
-        st.info('Les prévisions de la prochaine heure sont indisponibles.')
+        st.info('Données horaires indisponibles.')
         return
     row = week.loc[valid_at]
     cards = [('Pluie', measure(row['rain'], ' mm', 1)), ('Vent', measure(row['wind'], ' km/h')),
@@ -283,7 +283,6 @@ def render_day(week, now, latitude, longitude, fog, observed_icon, frames):
     st.markdown('<div class="day-cards">' + ''.join(
         f'<div class="day-card"><b>{label}</b><strong>{value}</strong></div>' for label, value in cards
     ) + '</div>', unsafe_allow_html=True)
-    st.caption(f'Prévisions de la prochaine heure · {valid_at:%d/%m à %H:%M} · Heure belge')
 
 
 def fog_levels(frame):
