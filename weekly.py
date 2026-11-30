@@ -154,7 +154,7 @@ def summary_icon(code, icon, label, night=False):
     return weather_icon(icon, label, asset)
 
 
-def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representative=False):
+def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representative=False, station_style=False):
     fog_count = ((fog >= start) & (fog < end)).sum()
     if fog_count and (not representative or 2 * fog_count >= (end - start) / pd.Timedelta(hours=1)):
         return fog_icon()
@@ -187,6 +187,8 @@ def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representati
         elif sunshine >= min(2700, daytime * .3) and (pd.isna(code) or code >= 2):
             code = 2
     icon, label = weather(code, night=night)
+    if station_style and code == 3:
+        return weather_icon(icon, label, 'tres_nuageux')
     return summary_icon(code, icon, label, night)
 
 
@@ -340,7 +342,7 @@ def summary_period_icon(hours, start, end, sunrise, sunset, fog):
         return weather_icon('🌦️', 'Bruine', 'bruine')
     if codes.isin([61, 80]).any() or rain.sum(min_count=1) >= 0.05:
         return weather_icon('🌧️', 'Pluie faible', 'pluie_faible')
-    return period_summary_icon(hours, start, end, sunrise, sunset, fog)
+    return period_summary_icon(hours, start, end, sunrise, sunset, fog, station_style=True)
 
 
 def render_summary(week, days, latitude, longitude, fog):
