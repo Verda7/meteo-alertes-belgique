@@ -249,7 +249,7 @@ def number(x):
 @st.cache_data(ttl=600,show_spinner=False)
 def open_model(endpoint, model, latitude, longitude):
     url=f'https://api.open-meteo.com/v1/{endpoint}'
-    base={'latitude':latitude,'longitude':longitude,'timezone':'Europe/Brussels','timeformat':'unixtime','forecast_days':7,
+    base={'latitude':latitude,'longitude':longitude,'timezone':'Europe/Brussels','timeformat':'unixtime','forecast_days':8,
           'models':model,'wind_speed_unit':'kmh','temperature_unit':'celsius','precipitation_unit':'mm'}
     # Reduce fields progressively: not every model supports every variable.
     groups=[list(PARAMS),[x for x in PARAMS if x not in ('cloud_cover_mid','cloud_cover_high')],
@@ -550,7 +550,7 @@ def render_live_hero(current_time):
 
 first_day = now.normalize()
 days = pd.date_range(first_day, periods=7, freq='D')
-week_index = pd.date_range(first_day, first_day + pd.DateOffset(days=7), freq='h', inclusive='left')
+week_index = pd.date_range(first_day, first_day + pd.DateOffset(days=7), freq='h')
 weekly_frames = [all_datasets[name] for name in WEEKLY_MODELS if name in all_datasets]
 week = ensemble(weekly_frames, week_index)
 forecast_fog = fog_hours(weekly_frames, start)
@@ -578,7 +578,7 @@ def render_live_day():
     current_hour = current_time.tz_convert('UTC').floor('h').tz_convert(TZ)
     day_fog = fog_hours(weekly_frames, current_hour, confirmed_only=True)
     with day_content.container():
-        render_day(week, current_time, latitude, longitude, day_fog, observed_icon)
+        render_day(week, current_time, latitude, longitude, day_fog, observed_icon, weekly_frames)
 
 
 render_live_day()
@@ -627,7 +627,7 @@ with summary_tab:
     render_summary(week, days, latitude, longitude, forecast_fog)
 
 with graphs_tab:
-    render_charts(week, days)
+    render_charts(week.iloc[:-1], days)
 
 with radar_tab:
     st.link_button('Ouvrir le radar de l’IRM', RADAR_URL)

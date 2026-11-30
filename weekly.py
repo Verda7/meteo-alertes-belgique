@@ -191,10 +191,19 @@ def period_temperature(week, start, end, selection):
     return sample.at[hour, 'temp'], sample.at[hour, 'feel']
 
 
-@st.cache_data(ttl=30 * 3600, max_entries=2048, show_spinner=False)
-def settled_dawn(latitude, longitude, sunrise, _week):
+def lowest_dawn(frames, sunrise):
     hour = pd.Timedelta(hours=1)
-    temperature, feel = period_temperature(_week, sunrise - hour, sunrise + hour, 'min')
+    candidates = []
+    for frame in frames:
+        temperatures = period_temperature(frame.set_index('time'), sunrise - hour, sunrise + hour, 'min')
+        if pd.notna(temperatures[0]):
+            candidates.append(temperatures)
+    return min(candidates, key=lambda pair: pair[0], default=(float('nan'), float('nan')))
+
+
+@st.cache_data(ttl=30 * 3600, max_entries=2048, show_spinner=False)
+def settled_dawn(latitude, longitude, sunrise, _frames):
+    temperature, feel = lowest_dawn(_frames, sunrise)
     if pd.isna(temperature):
         raise LookupError('Prévision à l’aube indisponible')
     return temperature, feel
@@ -213,7 +222,7 @@ def day_periods(now):
     return periods[:4]
 
 
-def render_day(week, now, latitude, longitude, fog, observed_icon):
+def render_day(week, now, latitude, longitude, fog, observed_icon, frames):
     hour = pd.Timedelta(hours=1)
     current_hour = now.tz_convert('UTC').floor('h').tz_convert(now.tzinfo)
     cards = []
@@ -223,14 +232,13 @@ def render_day(week, now, latitude, longitude, fog, observed_icon):
             caption = 'Min. à l’aube'
             if start > now:
                 label = 'À l’aube'
-            dawn_start, dawn_end = sunrise - hour, sunrise + hour
-            if now >= dawn_end:
+            if now >= sunrise + hour:
                 try:
-                    temperature, feel = settled_dawn(latitude, longitude, sunrise, week)
+                    temperature, feel = settled_dawn(latitude, longitude, sunrise, frames)
                 except LookupError:
                     temperature = feel = float('nan')
             else:
-                temperature, feel = period_temperature(week, dawn_start, dawn_end, 'min')
+                temperature, feel = lowest_dawn(frames, sunrise)
         elif label == 'Soirée':
             caption = 'À 18 h'
             temperature, feel = week[['temp', 'feel']].reindex([start]).iloc[0]
@@ -297,6 +305,32 @@ def fog_hours(frames, start, *, confirmed_only=False):
     return votes.unique().sort_values()
 
 
+def preceding_hour_values(hours, start, end):
+    # The hourly amount labelled 12 h fell between 11 h and 12 h.
+    return hours.loc[(hours.index > start) & (hours.index <= end)]
+
+
+def summary_period_icon(hours, start, end, sunrise, sunset, fog):
+    codes = hours.loc[(hours.index >= start) & (hours.index < end), 'code']
+    amounts = preceding_hour_values(hours, start, end)
+    if codes.ge(95).any():
+        return weather_icon('⛈️', 'Orages', 'orage')
+    if codes.isin([56, 57, 66, 67]).any():
+        return weather_icon('🌧️', 'Précipitations verglaçantes')
+    if codes.isin([71, 73, 75, 77, 85, 86]).any() or amounts.get('snow', pd.Series(dtype=float)).sum() >= 0.1:
+        return weather_icon('🌨️', 'Neige')
+    rain = amounts['rain']
+    if codes.isin([65, 82]).any() or rain.max() >= 4:
+        return weather_icon('🌧️', 'Pluie forte', 'pluie_forte')
+    if codes.isin([63, 81]).any() or rain.max() >= 1:
+        return weather_icon('🌧️', 'Pluie modérée', 'pluie_moderee')
+    if codes.isin([51, 53, 55]).any():
+        return weather_icon('🌦️', 'Bruine', 'bruine')
+    if codes.isin([61, 80]).any() or rain.sum(min_count=1) >= 0.05:
+        return weather_icon('🌧️', 'Pluie faible', 'pluie_faible')
+    return period_summary_icon(hours, start, end, sunrise, sunset, fog)
+
+
 def render_summary(week, days, latitude, longitude, fog):
     st.caption('Min. / max. · Soleil estimé · Précipitations · Rafales max.')
     for day in days:
@@ -306,23 +340,21 @@ def render_summary(week, days, latitude, longitude, fog):
             cells.append('<span>Données indisponibles</span>')
         else:
             sunrise, sunset = daylight_times(latitude, longitude, day)
-            six, noon, eighteen = (day.replace(hour=hour) for hour in (6, 12, 18))
-            morning, evening = min(six, sunrise), max(eighteen, sunset)
-            periods = [(morning, noon), (noon, evening)]
-            icons = [period_summary_icon(hours, start, end, sunrise, sunset, fog) for start, end in periods]
-            day_fog = fog[fog.date == day.date()]
-            # Associate a night or evening signal with the nearest daytime period.
-            if (day_fog < morning).any():
-                icons[0] = fog_icon()
-            if (day_fog >= evening).any():
-                icons[1] = fog_icon()
+            noon = day.replace(hour=12)
+            next_day = day + pd.DateOffset(days=1)
+            periods = ((day.replace(hour=6), noon), (noon, day.replace(hour=22)))
+            hours_with_end = week.loc[(week.index >= day) & (week.index <= next_day)]
+            icons = [summary_period_icon(hours_with_end, begin, end, sunrise, sunset, fog)
+                     for begin, end in periods]
+            daily_intervals = preceding_hour_values(hours_with_end, day, next_day)
+            precipitation = daily_intervals['rain']
             weather = ' → '.join(icons)
             cells += [
                 weather,
                 f'{measure(hours.temp.min(), "°")} / {measure(hours.temp.max(), "°")}',
                 f'<span class="mobile-metric">Soleil</span>☀️ {measure(hours.sun.sum(min_count=len(hours)) / 3600, " h", 1)}',
-                f'<span class="mobile-metric">Pluie</span>💧 {measure(hours.rain.sum(min_count=len(hours)), " mm", 1)}',
-                f'<span class="mobile-metric">Rafales</span>💨 {measure(hours.gust.max(), " km/h")}',
+                f'<span class="mobile-metric">Pluie</span>💧 {measure(precipitation.sum(min_count=len(hours)), " mm", 1)}',
+                f'<span class="mobile-metric">Rafales</span>💨 {measure(daily_intervals.gust.max(), " km/h")}',
             ]
         st.markdown('<div class="forecast-day">' + ''.join(f'<div>{c}</div>' for c in cells) + '</div>',
                     unsafe_allow_html=True)
