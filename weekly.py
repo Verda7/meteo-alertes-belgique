@@ -249,8 +249,6 @@ def render_day(week, now, latitude, longitude, fog, observed_icon, frames):
         sunrise, sunset = daylight_times(latitude, longitude, start)
         if label == 'Matin':
             caption = 'Min. à l’aube'
-            if start > now:
-                label = 'À l’aube'
             if now >= sunrise + hour:
                 try:
                     temperature, feel = settled_dawn(latitude, longitude, sunrise, frames)
@@ -266,7 +264,7 @@ def render_day(week, now, latitude, longitude, fog, observed_icon, frames):
             caption = 'Max. de l’après-midi' if afternoon else 'Min. de la nuit'
             temperature, feel = period_temperature(week, start, end, 'max' if afternoon else 'min')
 
-        daytime_card = label in ('Matin', 'À l’aube', 'Après-midi')
+        daytime_card = label in ('Matin', 'Après-midi')
         after_daylight = daytime_card and now >= sunset and start < sunset
         if start <= now < end and observed_icon and (not daytime_card or sunrise <= now < sunset):
             icon = observed_icon
