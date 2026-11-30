@@ -49,7 +49,7 @@ def observed_weather(report):
     return None
 
 
-def nearby_observation(reports, latitude, longitude, now):
+def nearby_observation(reports, latitude, longitude, now, *, include_distance=True):
     candidates = []
     for report in reports:
         try:
@@ -68,7 +68,8 @@ def nearby_observation(reports, latitude, longitude, now):
         condition = observed_weather(report)
         if condition is not None:
             code, description = condition
-            source = f'Observé à {station} · {distance:.0f} km · {observed_at:%H:%M}'
+            distance_label = f' · {distance:.0f} km' if include_distance else ''
+            source = f'Observé à {station}{distance_label} · {observed_at:%H:%M}'
             if code is None:
                 return None, None, f'Conditions prévues · {description.lower()} à {station} ({distance:.0f} km, {observed_at:%H:%M})'
             return code, description, source

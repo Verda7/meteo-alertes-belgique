@@ -11,7 +11,7 @@ import requests
 import streamlit as st
 from streamlit.components.v1 import iframe
 from streamlit_searchbox import st_searchbox
-from weekly import ensemble, hero as render_forecast_hero, render_summary, render_charts
+from weekly import ensemble, hero as render_forecast_hero, render_summary, render_charts, render_day, render_week
 from localities import DEFAULT_LOCALITY, search_localities
 from observations import (belgian_reports, charleroi_feel, closest_temperature,
                           nearby_observation, network_readings, reves_reading)
@@ -28,21 +28,25 @@ PUBLIC_RISKS = {
     'brouillard': 'De la brume ou du brouillard pourrait localement réduire la visibilité.',
     'neige': 'Des chutes de neige sont à prévoir par endroits.',
     'vent': 'De fortes rafales de vent sont à prévoir.',
-    'pluie': 'De fortes précipitations sont à prévoir.',
+    'pluie': 'Les modèles signalent un risque de fortes précipitations.',
     'orage': 'Des orages pourraient se développer localement.',
 }
 
 TZ = BELGIAN_TIME
 MODELS = {
-    'AROME HD': ('forecast', 'meteofrance_arome_france_hd'),
+    'Best match': ('forecast', 'best_match'),
+    'AROME France HD': ('forecast', 'meteofrance_arome_france_hd'),
     'ICON-D2': ('forecast', 'dwd_icon_d2_native'),
     'ECMWF IFS': ('forecast', 'ecmwf_ifs025'),
     'ICON-EU': ('forecast', 'dwd_icon_eu_native'),
     'ICON Global': ('forecast', 'icon_global'),
 }
-CONDITION_MODELS = ('AROME HD', 'ICON-D2')
-OPENING_MODELS = ('AROME HD', 'ICON-D2', 'ECMWF IFS', 'ICON Global')
-WEEKLY_MODELS = ('AROME HD', 'ICON-D2', 'ICON-EU', 'ECMWF IFS')
+CONDITION_MODELS = ('AROME France HD', 'ICON-D2')
+OPENING_MODELS = ('AROME France HD', 'ICON-D2', 'ECMWF IFS', 'ICON Global')
+WEEKLY_MODELS = ('AROME France HD', 'ICON-D2', 'ICON-EU', 'ECMWF IFS')
+DISPLAY_MODELS = ('Best match', 'ECMWF IFS', 'ICON-EU', 'AROME France HD')
+# Minimum local inspiré des cumuls de référence de l’IRM, en mm sur 1 h, 6 h et 24 h.
+RAIN_THRESHOLDS = ((20, 20, 25), (31, 41, 51), (50, 60, 100))
 RADAR_URL = 'https://www.meteo.be/fr/meteo/previsions/precipitations'
 TEMPERATURE_MAP = 'https://maps.meteo-be.net/temperature/recent/bel-m/_latest.fr.png'
 REVES_WEBCAM = 'https://cams.meteo-be.net/reves/default/_latest.jpg'
@@ -70,20 +74,32 @@ CSS = '''
 .block-container{max-width:1160px;padding-bottom:2rem}
 [data-testid="stMainBlockContainer"], .block-container{padding-top:3.5rem!important}
 #MainMenu,footer{visibility:hidden}
-.hero{background:linear-gradient(155deg,#0856d6,#0b398c 62%,#102349);color:white;border-radius:22px;padding:22px 24px;margin:0 0 18px;box-shadow:0 10px 30px #09182720}
-.hero.hero-dawn{background:linear-gradient(155deg,#274e96,#465e99 55%,#80516d)}
-.hero.hero-dusk{background:linear-gradient(155deg,#182f68,#4a417e 58%,#824760)}
-.hero.hero-night{background:linear-gradient(155deg,#122750,#101d3d 63%,#0a132b)}
+[data-testid="stToolbar"]{display:none}
+[data-testid="stHeader"]{background:transparent}
+.hero{background:linear-gradient(160deg,#2563eb 0%,#1e3a8a 46%,#020617 100%);color:white;
+    border-radius:30px;padding:30px 26px 20px;margin:0 0 14px;box-shadow:0 14px 30px #0005}
+.hero.hero-dusk{background:linear-gradient(160deg,#24558a,#224b83 52%,#071735)}
+.hero.hero-night{background:linear-gradient(160deg,#122750,#101d3d 63%,#020617)}
 .veil-icon{position:relative;display:inline-block;line-height:1.1}
 .veil-icon::after{content:"";position:absolute;left:7%;right:3%;top:44%;height:30%;
     background:linear-gradient(to bottom,#f0f6ffa8 0 27%,transparent 27% 42%,#e5eef8cf 42% 71%,transparent 71% 82%,#eef5ff9c 82%);border-radius:50%;pointer-events:none}
-.hero .eyebrow{font-size:12px;letter-spacing:2px;color:#a8d8ec;font-weight:800}
-.hero h1{font-size:clamp(23px,4vw,34px);line-height:1.16;margin:7px 0;color:#fff!important}
-.hero .sub{color:#e6efff;font-size:15px;margin:4px 0}
-.forecast-current{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:16px 0}
-.forecast-current > span{font-size:clamp(34px,8vw,64px)}
-.forecast-feel{font-size:clamp(20px,4vw,30px);margin:4px 0 10px}
-.forecast-temperature{font-size:clamp(38px,10vw,66px);line-height:1.15;font-weight:800}
+.hero h1{font-size:34px;line-height:1.15;margin:0 0 10px;padding:0;color:#fff!important;font-weight:950}
+.hero .sub{color:#e2e8fa;font-size:12px;margin:0}
+.hero .hero-location{font-size:16px;font-weight:650;line-height:1.35;margin:0 0 8px}
+.hero .hero-heading{font-size:16px;color:#e2e8fa;margin:9px 0 16px}
+.forecast-current{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 10px}
+.forecast-current .weather-icon{--icon-size:clamp(62px,21vw,82px);flex:0 0 auto}
+.forecast-feel{font-size:21px;margin:6px 0 10px}
+.forecast-temperature{font-size:clamp(46px,17vw,68px);line-height:1;font-weight:950;white-space:nowrap}
+.forecast-condition{font-size:17px}
+.weather-icon{--icon-size:25px;width:var(--icon-size);height:var(--icon-size);font-size:var(--icon-size);
+    display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;line-height:1}
+.weather-icon img{width:100%;height:100%;object-fit:contain}
+.day-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.day-card{background:#12182b;border:1px solid #263244;border-radius:18px;color:#fff;padding:13px;text-align:center}
+.day-card b{display:block;font-size:16px}.day-card strong{display:block;font-size:22px;margin-top:7px}
+.temperature-map{max-width:900px;margin:auto;overflow:auto;max-height:72vh;overscroll-behavior:contain}
+.temperature-map img{display:block;max-width:none;height:auto}
 .forecast-day{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));align-items:center;
     background:linear-gradient(115deg,#153b78,#12274b);color:white;border:1px solid #648cc189;
     border-radius:16px;padding:12px;margin-bottom:6px;text-align:center;font-size:14px;gap:8px}
@@ -96,7 +112,7 @@ CSS = '''
     .forecast-day > div{padding:0 2px;line-height:1.25;overflow-wrap:normal}
     .forecast-day > div:not(:first-child){padding-left:2px}
     .forecast-day > div:nth-child(2){white-space:nowrap}
-    .forecast-day > div:nth-child(2) img{width:1.25em!important;height:1.25em!important}
+    .forecast-day .weather-icon{--icon-size:clamp(15px,4.2vw,22px)}
     .forecast-day > div:nth-child(3){font-weight:750}
     .forecast-day > div:nth-child(n+3){white-space:nowrap}
     .forecast-day > div:nth-child(2):last-child{grid-column:span 5;white-space:normal}
@@ -115,9 +131,9 @@ CSS = '''
 .section{font-weight:800;font-size:19px;margin:19px 0 12px}
 .note{font-size:12px;opacity:.75;line-height:1.6}
 @media(max-width:650px), (max-width:950px) and (pointer:coarse){
-    .block-container{padding-left:12px!important;padding-right:12px!important}
-    .hero{padding:19px 17px;border-radius:18px}
-    .hero .eyebrow{line-height:1.4}
+    [data-testid="stMainBlockContainer"],.block-container{padding:2.3rem 10px 2rem!important}
+    .hero{padding:27px clamp(15px,5.6vw,22px) 20px}
+    .day-cards{grid-template-columns:1fr}
     .risk{padding:13px}.risk .name{font-size:15px}.mini{padding:12px;min-height:99px}
 }
 
@@ -141,6 +157,7 @@ CSS = '''
 }
 /* Clear the Streamlit editor wrappers as well as the native input. */
 .st-key-bulletin_card .bulletin-body {
+    margin-top: 1.58em;
     color: #000;
     text-align: left;
     white-space: pre-wrap;
@@ -198,7 +215,9 @@ def make_public_bulletin(alerts, start, end, locality_label):
 
     return '\n'.join([
         '⚠️ BULLETIN D’AVERTISSEMENTS ⚠️',
+        '',
         f'📍 {locality_label}',
+        '',
         '',
         intro + ' '.join(sentences),
         '',
@@ -302,7 +321,7 @@ def event_from_frame(df):
     vis=pd.to_numeric(x.visibility,errors='coerce')
     lowcloud=pd.to_numeric(x.lowcloud,errors='coerce')
     codes=pd.to_numeric(x.code,errors='coerce')
-    result={k:pd.Series(0,index=x.index,dtype=int) for k,_,_ in EVENTS}
+    result = {key: pd.Series(0, index=x.index, dtype=int) for key, _, _ in EVENTS if key != 'pluie'}
     for key, temperatures in [('gel', temp), ('gel_sol', pd.to_numeric(x.ground, errors='coerce'))]:
         result[key] = pd.Series(0, index=x.index, dtype=int)
         for level, threshold in enumerate((0, -5, -10, -15), start=1):
@@ -312,7 +331,6 @@ def event_from_frame(df):
     result['verglas']=pd.Series(0,index=x.index,dtype=int).mask((temp<=1)&wet,1).mask((temp<=0)&wet,2).mask((temp<=-2)&(rain.fillna(0)>0.05),3).mask(codes.isin([56,57,66,67]),3)
     result['neige']=pd.Series(0,index=x.index,dtype=int).mask(snow>0,1).mask(snow>=0.5,2).mask(snow>=2,3).mask(snow>=5,4)
     result['vent']=pd.Series(0,index=x.index,dtype=int).mask(gust>=60,1).mask(gust>=75,2).mask(gust>=90,3).mask(gust>=110,4)
-    result['pluie']=pd.Series(0,index=x.index,dtype=int).mask(rain>=2,1).mask(rain>=5,2).mask(rain>=10,3).mask(rain>=20,4)
     result['orage']=pd.Series(0,index=x.index,dtype=int).mask(codes.isin([95,96,97,99]),2).mask(codes.isin([96,97,99]),3)
     # True visibility preferred; humidity/low cloud proxy only indicates *potential*.
     fog=pd.Series(0,index=x.index,dtype=int).mask(vis<1000,1).mask(vis<500,2).mask(vis<200,3).mask(vis<50,4)
@@ -341,12 +359,37 @@ def segments(df,level_series):
     return out
 
 
-def analyze(datasets):
+def heavy_rain_input(frame):
+    liquid = frame['liquid'] + frame['showers']
+    total_without_snow = frame['rain'].where(frame['snow'].eq(0))
+    return liquid.where(liquid.notna(), total_without_snow).clip(lower=0)
+
+
+def heavy_rain_levels(frame):
+    # Cumuls liquides sur des heures consécutives et documentées.
+    hourly = heavy_rain_input(frame).set_axis(pd.DatetimeIndex(frame.time)).asfreq('h')
+    accumulations = [hourly, hourly.rolling(6, min_periods=6).sum(), hourly.rolling(24, min_periods=24).sum()]
+    levels = pd.Series(0, index=hourly.index, dtype=int)
+    for level, thresholds in enumerate(RAIN_THRESHOLDS, 1):
+        checks = [data.gt(limit) if level == 3 else data.ge(limit)
+                  for data, limit in zip(accumulations, thresholds)]
+        exceeds = pd.concat(checks, axis=1)
+        levels = levels.mask(exceeds.any(axis=1), level)
+    return levels.reindex(frame.time).set_axis(frame.index)
+
+
+def analyze(datasets, rain_datasets):
     events={k:[] for k,_,_ in EVENTS}
     for model,df in datasets.items():
         lv=event_from_frame(df)
-        for key,_,_ in EVENTS:
-            for item in segments(df,lv[key]):events[key].append({'model':model,**item})
+        for key, levels in lv.items():
+            for item in segments(df, levels):
+                events[key].append({'model': model, **item})
+    for model, frame in rain_datasets.items():
+        # Open-Meteo horodate les cumuls à la fin de chaque heure.
+        intervals = frame.assign(time=frame.time - pd.Timedelta(hours=1))
+        for item in segments(intervals, heavy_rain_levels(frame)):
+            events['pluie'].append({'model': model, **item})
     return events
 
 
@@ -376,7 +419,7 @@ def card(key,emoji,title,items,available):
           'verglas':'Risque indicatif de surfaces glissantes ; pas une prévision directe de température de chaussée.',
           'neige':'Chutes de neige prévues par au moins un modèle.',
           'vent':'Rafales pouvant devenir dangereuses.',
-          'pluie':'Précipitations horaires potentiellement intenses.',
+          'pluie':'Seuil local atteint à partir de 20 mm en 1 h ou 6 h, ou 25 mm en 24 h.',
           'orage':'Signal orageux basé sur les codes météo disponibles ; pas une analyse CAPE/CIN.',
           'brouillard':'Visibilité prévue si disponible ; sinon signal indicatif basé sur humidité, point de rosée et nuages bas.'}[key]
     st.markdown(f'''<div class="risk"><div class="top"><span class="name">{emoji} {title}</span>{badge(key, peak['level'])}</div>
@@ -403,16 +446,27 @@ def locality_suggestions(query):
 
 
 hero = st.container()
-locality = st_searchbox(
-    locality_suggestions, label='Localité en Belgique',
-    placeholder='Ex. Namur ou 5000', debounce=350, edit_after_submit='option',
-    default_options=[('Frasnes-lez-Gosselies · Hainaut', DEFAULT_LOCALITY)],
-    key='locality_autocomplete',
-) or DEFAULT_LOCALITY
-latitude, longitude = locality.latitude, locality.longitude
-horizon = st.segmented_control('Période de vigilance et du bulletin', ['24 heures', '48 heures'],
-                               default='24 heures', key='horizon')
+selected_models = st.multiselect('Sélection des modèles', list(MODELS), default=list(DISPLAY_MODELS),
+                                 help='Pour Jour, Semaine, Résumé 7j et Graphiques. La vigilance garde ses modèles dédiés.')
+day_tab, week_tab, summary_tab, alert_tab, graphs_tab, live_tab, radar_tab, public_tab, vigilance_tab, irm_tab = st.tabs(
+    ['🏠 Jour', '📅 Semaine', '🗓️ Résumé 7j', '⚠️ Alertes', '📈 Graphiques',
+     'En direct', 'Radar pluie', 'Bulletin', 'Vigilance locale', 'Alertes IRM']
+)
 
+day_content = day_tab.container()
+with day_tab:
+    locality = st_searchbox(
+        locality_suggestions, label='Localité en Belgique',
+        placeholder='Ex. Namur ou 5000', debounce=350, edit_after_submit='option',
+        default_options=[('Frasnes-lez-Gosselies · Hainaut', DEFAULT_LOCALITY)],
+        key='locality_autocomplete',
+    ) or DEFAULT_LOCALITY
+with alert_tab:
+    horizon = st.segmented_control('Période de vigilance et du bulletin', ['24 heures', '48 heures'],
+                                   default='24 heures', key='horizon')
+latitude, longitude = locality.latitude, locality.longitude
+
+forecast_models = selected_models or list(DISPLAY_MODELS)
 now = pd.Timestamp.now(tz=TZ)
 start = now.tz_convert('UTC').floor('h').tz_convert(TZ)
 hours = 24 if horizon == '24 heures' else 48
@@ -420,7 +474,9 @@ end = start + pd.Timedelta(hours=hours)
 all_datasets = {}
 errors = {}
 with st.spinner('Analyse des prévisions en cours…'):
-    for name, (endpoint, model) in MODELS.items():
+    active_models = dict.fromkeys((*forecast_models, *WEEKLY_MODELS, *OPENING_MODELS))
+    for name in active_models:
+        endpoint, model = MODELS[name]
         try:
             frame = open_model(endpoint, model, latitude, longitude)
             if frame['temp'].notna().any():
@@ -449,9 +505,9 @@ def live_hero():
     if is_reves_area:
         reves_observation = nearby_observation(
             [report for report in reports if report.get('icaoId') == 'EBCI'],
-            *REVES_COORDINATES, current_time,
+            *REVES_COORDINATES, current_time, include_distance=False,
         )
-        reves_sky = reves_banner_sky(open_model, reves_observation, current_time, next_hour)
+        reves_sky = reves_banner_sky(reves_observation, current_time, sky_hour, conditions)
         observation = None
     else:
         reves_sky = None
@@ -483,7 +539,8 @@ def live_hero():
         values = ensemble([all_datasets[name] for name in OPENING_MODELS if name in all_datasets],
                           hour_index).iloc[0]
     sunrise, sunset = daylight_times(latitude, longitude, current_time)
-    render_forecast_hero(st, locality.name, heading, values, conditions, observation, sky_hour,
+    location = 'Rèves, Frasnes-Lez-Gosselies et environs' if is_reves_area else locality.name
+    render_forecast_hero(st, location, heading, values, conditions, observation, sky_hour,
                          reves_sky=reves_sky, night=not sunrise <= current_time < sunset,
                          background=sky_background(current_time, sunrise, sunset))
 
@@ -494,45 +551,58 @@ with hero:
 first_day = now.normalize()
 days = pd.date_range(first_day, periods=7, freq='D')
 week_index = pd.date_range(first_day, first_day + pd.DateOffset(days=7), freq='h', inclusive='left')
-week = ensemble([all_datasets[name] for name in WEEKLY_MODELS if name in all_datasets], week_index)
+week = ensemble([all_datasets[name] for name in forecast_models if name in all_datasets], week_index)
 datasets = {}
+rain_datasets = {}
 for name in WEEKLY_MODELS:
     if name not in all_datasets:
         continue
     frame = all_datasets[name]
+    rain_window = frame.loc[(frame.time > start) & (frame.time <= end)].copy()
+    if not rain_window.empty:
+        rain_datasets[name] = rain_window
     window = subset(frame, start, end)
     if window['temp'].notna().any():
         datasets[name] = window
 mode = 'Prudente'
-alerts=analyze(datasets)
+alerts = analyze(datasets, rain_datasets)
 peaks = {key: max((item['level'] for item in alerts[key]), default=0) for key, _, _ in EVENTS}
 max_level = max(peaks.values(), default=0)
-st.markdown(f'**{len(datasets)} source(s) active(s)** · Mis à jour à {now.strftime("%H:%M")} · Analyse sur {24 if horizon=="24 heures" else 48} h')
-if max_level:
-    risks = ' · '.join(
-        f'{label} ({level_name(key, peaks[key]).lower()})'
-        for key, _, label in sorted(EVENTS, key=lambda event: -peaks[event[0]]) if peaks[key]
-    )
-    banner = st.error if max_level >= 3 else st.warning
-    banner(f'⚠️ **Risques à surveiller** : {risks}')
-elif datasets:st.success('✅ Aucun signal de danger détecté dans les paramètres actuellement disponibles.')
+with day_content:
+    render_day(week, now)
 
-live_tab, summary_tab, graphs_tab, radar_tab, public_tab, vigilance_tab, irm_tab = st.tabs(
-    ['En direct', 'Résumé 7 jours', 'Graphiques 7 jours', 'Radar pluie', 'Bulletin',
-     'Vigilance locale', 'Alertes IRM']
-)
+with week_tab:
+    render_week(week)
+
+with alert_tab:
+    st.markdown(f'**{len(datasets)} source(s) active(s)** · Mis à jour à {now.strftime("%H:%M")} · Analyse sur {24 if horizon=="24 heures" else 48} h')
+    if max_level:
+        risks = ' · '.join(
+            f'{label} ({level_name(key, peaks[key]).lower()})'
+            for key, _, label in sorted(EVENTS, key=lambda event: -peaks[event[0]]) if peaks[key]
+        )
+        banner = st.error if max_level >= 3 else st.warning
+        banner(f'⚠️ **Risques à surveiller** : {risks}')
+    elif datasets:st.success('✅ Aucun signal de danger détecté dans les paramètres actuellement disponibles.')
 
 @st.fragment(run_every=60)
 def render_live_media():
     minute = int(pd.Timestamp.now(tz=TZ).timestamp()) // 60
-    for title, url in (('Températures mesurées en Belgique', TEMPERATURE_MAP),
-                       ('Webcam de Rèves', REVES_WEBCAM)):
-        st.subheader(title)
-        st.markdown(
-            f'<img src="{url}?minute={minute}" alt="{title}" loading="lazy" '
-            'style="display:block;width:100%;max-width:900px;height:auto;margin:auto">',
-            unsafe_allow_html=True,
-        )
+    st.subheader('Températures mesurées en Belgique')
+    zoom = st.select_slider('Zoom de la carte', options=[100, 125, 150, 200, 250, 300],
+                            value=100, format_func=lambda value: f'{value} %', key='temperature_zoom')
+    st.markdown(
+        f'<div class="temperature-map" tabindex="0" role="region" aria-label="Carte des températures agrandie">'
+        f'<img src="{TEMPERATURE_MAP}?minute={minute}" alt="Températures mesurées en Belgique" '
+        f'loading="lazy" style="width:{zoom}%"></div>',
+        unsafe_allow_html=True,
+    )
+    st.subheader('Webcam de Rèves')
+    st.markdown(
+        f'<img src="{REVES_WEBCAM}?minute={minute}" alt="Webcam de Rèves" loading="lazy" '
+        'style="display:block;width:100%;max-width:900px;height:auto;margin:auto">',
+        unsafe_allow_html=True,
+    )
     st.caption('[Carte des températures](https://meteo-be.net/en/map-temperatures-in-belgium) · '
                '[Webcam de Rèves](https://reves.meteo-be.net/) · Meteo-BE.net / BMCB')
 
@@ -569,6 +639,8 @@ with vigilance_tab:
     for key,emoji,title in ordered:
         available={'gel':'temp','gel_sol':'ground','verglas':'temp','neige':'snow','vent':'gust','pluie':'rain','orage':'code','brouillard':'visibility'}[key]
         has_data=any(not series(df,available).empty for df in datasets.values())
+        if key == 'pluie':
+            has_data = any(not heavy_rain_input(df).dropna().empty for df in rain_datasets.values())
         if key=='brouillard':
             has_data=has_data or any(all(not series(df,c).empty for c in ('rh','dew','lowcloud')) for df in datasets.values())
         card(key,emoji,title,alerts[key],has_data)
@@ -595,8 +667,10 @@ with irm_tab:
     zones = list(ZONES.values())
     if st.session_state.get('irm_locality') != locality:
         st.session_state.irm_locality = locality
-        st.session_state.irm_zone = locality.irm_zone or None
-    zone = st.selectbox('Zone à consulter', zones, index=None, key='irm_zone')
+        st.session_state.irm_selection_revision = st.session_state.get('irm_selection_revision', 0) + 1
+    default_zone = zones.index(locality.irm_zone) if locality.irm_zone in zones else None
+    zone = st.selectbox('Zone à consulter', zones, index=default_zone,
+                        key=f'irm_zone_{st.session_state.irm_selection_revision}')
     if warnings_by_zone is not None and zone is not None:
         warnings = warnings_by_zone[zone]
         if warnings:
@@ -617,11 +691,12 @@ with public_tab:
     elif public_text is None:
         st.info('Aucun risque détecté sur la période avec les données disponibles.')
     else:
-        title, body = public_text.split('\n', 1)
+        title, rest = public_text.split('\n\n', 1)
+        place, body = rest.split('\n\n\n', 1)
         with st.container(key='bulletin_card'):
             st.markdown(
                 f'<div class="bulletin-title">{html.escape(title)}</div>'
-                f'<div class="bulletin-body">{html.escape(body)}</div>',
+                f'<div class="bulletin-body">{html.escape(place)}<br><br><br>{html.escape(body)}</div>',
                 unsafe_allow_html=True,
             )
         st.download_button('Télécharger le bulletin public (.txt)', data=public_text,
@@ -635,4 +710,4 @@ with st.expander('🔎 Diagnostic des données et limites',expanded=False):
     for name,error in errors.items():st.warning(f'{name} : {error}')
     st.caption('Verglas : estimation à partir de la température de l’air et de l’humidité/pluie, pas une observation de la chaussée. Brouillard : estimation si visibilité absente. Orages : codes météo, pas diagnostic convectif complet.')
 
-st.markdown('<div class="note" style="text-align:center;margin-top:30px;padding-top:17px;border-top:1px solid #8b9aad33">Données : Open-Meteo (AROME HD, ICON-D2, ECMWF IFS, ICON-EU et ICON Global selon disponibilité.<br>© 2026 David Vergucht — Tous droits réservés.<br>Outil indicatif : ne remplace pas les avertissements officiels de l’IRM.</div>',unsafe_allow_html=True)
+st.markdown('<div class="note" style="text-align:center;margin-top:30px;padding-top:17px;border-top:1px solid #8b9aad33">Données météo : Open-Meteo. Modèles selon disponibilité.<br>© 2026 David Vergucht — Tous droits réservés.<br>Outil indicatif : ne remplace pas les avertissements officiels de l’IRM.</div>',unsafe_allow_html=True)

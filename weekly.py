@@ -1,6 +1,7 @@
 """Synthèse publique et graphiques des prévisions horaires."""
 import base64
 import html
+from math import ceil, floor
 from pathlib import Path
 
 import pandas as pd
@@ -84,6 +85,13 @@ def measure(value, unit, precision=0):
     return '—' if pd.isna(value) else f'{value:.{precision}f}{unit}'.replace('.', ',')
 
 
+def weather_icon(symbol, label, asset=None):
+    title = html.escape(label)
+    if asset:
+        symbol = f'<img src="data:image/png;base64,{station_icon(asset)}" alt="">'
+    return f'<span class="weather-icon" role="img" aria-label="{title}" title="{title}">{symbol}</span>'
+
+
 def local_banner_sky(conditions, observation, condition_hour, night):
     code, asset, condition = station_condition(conditions)
     source = f'Estimation du ciel à {condition_hour:%H:%M}'
@@ -98,40 +106,32 @@ def local_banner_sky(conditions, observation, condition_hour, night):
     if night and code == 0 and condition == 'Ciel clair':
         condition = 'Ciel serein'
     icon, _ = weather(code, night=night)
-    if asset and not (night and asset in {'ciel_clair', 'peu_nuageux', 'partiellement_nuageux', 'eclaircies_pluie'}):
-        try:
-            icon = f'<img src="data:image/png;base64,{station_icon(asset)}" alt="" style="width:1.4em;height:1.4em;object-fit:contain">'
-        except OSError:
-            pass
-    return icon, condition, source
+    if code == 3 or (night and code in (0, 1, 2)) or (observation and observation[0] is not None):
+        asset = None
+    return weather_icon(icon, condition, asset), condition, source
 
 
 def hero(target, location, heading, row, conditions, observation, condition_hour, *,
          reves_sky=None, night=False, background='day'):
     icon, condition, source = reves_sky or local_banner_sky(conditions, observation, condition_hour, night)
+    if not icon.startswith('<span class="weather-icon"'):
+        icon = weather_icon(icon, condition)
     temp = measure(row.get('temp', float('nan')), ' °C', 1)
     feel = measure(row.get('feel', float('nan')), ' °C', 1)
     feel_source = row.get('feel_source', '')
     feel_note = f'<div class="sub">{html.escape(feel_source)}</div>' if feel_source else ''
     target.markdown(f'''<div class="hero hero-{background}"><h1>Météo</h1>
-    <div class="sub">{html.escape(location)}</div>
+    <div class="hero-location">{html.escape(location)}</div>
     <div class="sub">© 2026 David Vergucht</div>
-    <div class="sub">{html.escape(heading)} · Heure belge</div>
+    <div class="hero-heading">{html.escape(heading)} · Heure belge</div>
     <div class="forecast-current"><div><div class="forecast-temperature">{temp}</div>
-    <div class="forecast-feel">Ressenti {feel}{feel_note}</div><div>{html.escape(condition)}</div></div><span aria-hidden="true">{icon}</span></div>
+    <div class="forecast-feel">Ressenti {feel}{feel_note}</div><div class="forecast-condition">{html.escape(condition)}</div></div>{icon}</div>
     <div class="sub">{html.escape(source)}</div></div>''', unsafe_allow_html=True)
 
 
 def summary_icon(code, icon, label, night=False):
-    asset = {1: 'peu_nuageux', 2: 'partiellement_nuageux'}.get(code) if not night else None
-    if asset:
-        try:
-            return (f'<img src="data:image/png;base64,{station_icon(asset)}" '
-                    f'alt="{html.escape(label)}" title="{html.escape(label)}" '
-                    'style="width:28px;height:28px;object-fit:contain;vertical-align:middle">')
-        except OSError:
-            pass
-    return f'<span title="{html.escape(label)}">{icon}</span>'
+    asset = {0: 'ciel_clair', 1: 'peu_nuageux', 2: 'partiellement_nuageux'}.get(code) if not night else None
+    return weather_icon(icon, label, asset)
 
 
 def period_summary_icon(hours, start, end, sunrise, sunset):
@@ -147,7 +147,7 @@ def period_summary_icon(hours, start, end, sunrise, sunset):
     code = codes.iloc[-1] if not codes.empty else float('nan')
     if pd.notna(code) and code in (0, 1, 2, 3):
         if veiled_sky(sample.mean(numeric_only=True)):
-            return veil_icon(night)
+            return weather_icon(veil_icon(night), 'Ciel voilé')
     if not night and (pd.isna(code) or code in (0, 1, 2, 3)):
         sun = hours['sun']
         sunshine = 0.0
@@ -162,6 +162,38 @@ def period_summary_icon(hours, start, end, sunrise, sunset):
             code = 2
     icon, label = weather(code, night=night)
     return summary_icon(code, icon, label, night)
+
+
+def render_day(week, now):
+    valid_at = now.tz_convert('UTC').floor('h').tz_convert(now.tzinfo) + pd.Timedelta(hours=1)
+    if valid_at not in week.index:
+        st.info('Les prévisions de la prochaine heure sont indisponibles.')
+        return
+    row = week.loc[valid_at]
+    cards = [('Pluie', measure(row['rain'], ' mm', 1)), ('Vent', measure(row['wind'], ' km/h')),
+             ('Rafales', measure(row['gust'], ' km/h'))]
+    st.markdown('<div class="day-cards">' + ''.join(
+        f'<div class="day-card"><b>{label}</b><strong>{value}</strong></div>' for label, value in cards
+    ) + '</div>', unsafe_allow_html=True)
+    st.caption(f'Prévisions de la prochaine heure · {valid_at:%d/%m à %H:%M} · Heure belge')
+
+
+def render_week(week):
+    st.caption('Prévisions heure par heure · Heure belge')
+    hourly = week[['temp', 'feel', 'rain', 'wind', 'gust']].dropna(how='all').copy()
+    if hourly.empty:
+        st.info('Les prévisions horaires sont indisponibles.')
+        return
+    hourly.index = hourly.index.strftime('%d/%m %H:%M')
+    hourly.index.name = 'Date et heure'
+    st.dataframe(hourly.reset_index(), hide_index=True, use_container_width=True, height=420,
+                 column_config={
+                     'temp': st.column_config.NumberColumn('Température', format='%.1f °C'),
+                     'feel': st.column_config.NumberColumn('Ressenti', format='%.1f °C'),
+                     'rain': st.column_config.NumberColumn('Précipitations', format='%.1f mm'),
+                     'wind': st.column_config.NumberColumn('Vent', format='%.0f km/h'),
+                     'gust': st.column_config.NumberColumn('Rafales', format='%.0f km/h'),
+                 })
 
 
 def render_summary(week, days, latitude, longitude):
@@ -188,7 +220,7 @@ def render_summary(week, days, latitude, longitude):
 
 
 def render_charts(week, days):
-    st.caption('Moyennes horaires · Heure belge')
+    st.caption('Heure belge')
     x = week.index.tz_localize(None)
     specs = [
         ('Température et ressenti', '°C', [('temp', 'Température', '#40c9ff'), ('feel', 'Ressenti', '#ffc55a')], False),
@@ -206,7 +238,9 @@ def render_charts(week, days):
             if bars:
                 fig.add_bar(x=x, y=values, name=label, marker_color=color)
             else:
-                fig.add_scatter(x=x, y=values, name=label, line={'color': color}, mode='lines')
+                precision = '.1f' if unit == '°C' else '.0f'
+                fig.add_scatter(x=x, y=values, name=label, line={'color': color}, mode='lines',
+                                hovertemplate=f'%{{y:{precision}}} {unit}<extra>{label}</extra>')
         if not fig.data:
             st.info('Aucune donnée disponible pour ce graphique.')
             continue
@@ -217,4 +251,11 @@ def render_charts(week, days):
         fig.update_xaxes(tickvals=days.tz_localize(None),
                          ticktext=[f'{DAYS[d.dayofweek]}<br>{d:%d/%m}' for d in days],
                          hoverformat='%d/%m %H:%M')
+        if unit == '°C':
+            values = week[['temp', 'feel']].stack()
+            low, high = values.min(), values.max()
+            step = 1 if high - low <= 16 else 2 if high - low <= 32 else 5
+            fig.update_yaxes(tickmode='linear', tick0=0, dtick=step, tickformat='+d',
+                             range=[floor(low / step) * step - step / 2,
+                                    ceil(high / step) * step + step / 2], automargin=True)
         st.plotly_chart(fig, use_container_width=True, key=f'chart_{traces[0][0]}')
