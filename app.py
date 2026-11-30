@@ -97,15 +97,17 @@ CSS = '''
     display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;line-height:1}
 .weather-icon img{width:100%;height:100%;object-fit:contain}
 .day-periods{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.day-period,.day-card{background:linear-gradient(145deg,#2e5d98,#244775);
+    border:1px solid #6e91bd;color:#fff;text-align:center}
 .day-period{display:flex;flex-direction:column;align-items:center;gap:7px;padding:11px 2px;
-    border-radius:14px;background:#12182b;border:1px solid #263244;color:#fff;text-align:center}
+    border-radius:14px}
 .day-period strong{font-size:clamp(10px,3.1vw,15px)}
 .day-period .weather-icon{--icon-size:clamp(28px,9vw,42px)}
 .day-period .period-temperature,.day-period .period-feel{font-size:.86rem;line-height:1.35;color:#e2e8fa}
 .day-period .period-temperature b{display:block;color:#fff;font-size:1.12rem;font-variant-numeric:tabular-nums}
 @media(max-width:520px){.day-periods{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .day-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.day-card{background:#12182b;border:1px solid #263244;border-radius:18px;color:#fff;padding:13px;text-align:center}
+.day-card{border-radius:18px;padding:13px}
 .day-card b{display:block;font-size:16px}.day-card strong{display:block;font-size:22px;margin-top:7px}
 .temperature-map{max-width:900px;margin:auto;overflow:auto;max-height:72vh;overscroll-behavior:contain}
 .temperature-map img{display:block;max-width:none;height:auto}
@@ -538,8 +540,7 @@ def live_hero():
         values = ensemble([all_datasets[name] for name in OPENING_MODELS if name in all_datasets],
                           hour_index).iloc[0]
     sunrise, sunset = daylight_times(latitude, longitude, current_time)
-    location = 'Rèves, Frasnes-Lez-Gosselies et environs' if is_reves_area else locality.name
-    render_forecast_hero(st, location, heading, values, conditions, observation, sky_hour,
+    render_forecast_hero(st, locality.name, heading, values, conditions, observation, sky_hour,
                          reves_sky=reves_sky, night=not sunrise <= current_time < sunset,
                          background=sky_background(current_time, sunrise, sunset))
 
