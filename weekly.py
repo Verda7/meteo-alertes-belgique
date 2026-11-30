@@ -123,8 +123,8 @@ def hero(target, location, heading, row, conditions, observation, condition_hour
     icon, condition, source = reves_sky or local_banner_sky(conditions, observation, condition_hour, night)
     if not icon.startswith('<span class="weather-icon"'):
         icon = weather_icon(icon, condition)
-    temp = whole_degrees(row.get('temp', float('nan')))
-    feel = whole_degrees(row.get('feel', float('nan')))
+    temp = measure(row.get('temp', float('nan')), ' °C', 1)
+    feel = measure(row.get('feel', float('nan')), ' °C', 1)
     feel_source = row.get('feel_source', '')
     feel_note = f'<div class="sub">{html.escape(feel_source)}</div>' if feel_source else ''
     target.markdown(f'''<div class="hero hero-{background}"><h1>Météo</h1>
