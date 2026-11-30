@@ -125,6 +125,7 @@ def hero(target, location, heading, row, conditions, observation, condition_hour
         icon = weather_icon(icon, condition)
     temp = measure(row.get('temp', float('nan')), ' °C', 1)
     feel = measure(row.get('feel', float('nan')), ' °C', 1)
+    sky_note = '' if source.startswith('Observé à EBCI') else f'<div class="sub">{html.escape(source)}</div>'
     feel_source = row.get('feel_source', '')
     feel_note = f'<div class="sub">{html.escape(feel_source)}</div>' if feel_source else ''
     target.markdown(f'''<div class="hero hero-{background}"><h1>Météo</h1>
@@ -133,7 +134,7 @@ def hero(target, location, heading, row, conditions, observation, condition_hour
     <div class="hero-heading">{html.escape(heading)} · Heure belge</div>
     <div class="forecast-current"><div><div class="forecast-temperature">{temp}</div>
     <div class="forecast-feel">Ressenti {feel}{feel_note}</div><div class="forecast-condition">{html.escape(condition)}</div></div>{icon}</div>
-    <div class="sub">{html.escape(source)}</div></div>''', unsafe_allow_html=True)
+    {sky_note}</div>''', unsafe_allow_html=True)
     return icon
 
 
@@ -252,7 +253,11 @@ def render_day(week, now, latitude, longitude, fog, observed_icon, frames):
         else:
             icon = period_summary_icon(week, max(start, current_hour), end, sunrise, sunset, fog,
                                        representative=True)
-        date_label = f'<span class="period-date">{start:%d/%m}</span>' if start.date() != now.date() else ''
+        if label == 'Nuit':
+            previous_evening = start - pd.DateOffset(days=1)
+            date_label = f'<span class="period-date">{previous_evening:%d/%m} → {start:%d/%m}</span>'
+        else:
+            date_label = f'<span class="period-date">{start:%d/%m}</span>' if start.date() != now.date() else ''
         cards.append(
             f'<div class="day-period"><strong>{label}</strong>{date_label}{icon}'
             f'<div class="period-temperature">{caption}<b>{whole_degrees(temperature)}</b></div>'
