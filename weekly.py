@@ -259,7 +259,7 @@ def render_day(week, now, latitude, longitude, fog, observed_icon, frames):
             else:
                 temperature, feel = lowest_dawn(frames, sunrise)
         elif label == 'Soirée':
-            caption = 'Max en début de soirée'
+            caption = 'Max. en début de soirée'
             temperature, feel = period_temperature(week, start, start.replace(hour=21), 'max')
         else:
             afternoon = label == 'Après-midi'
