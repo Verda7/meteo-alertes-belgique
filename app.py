@@ -11,7 +11,8 @@ import requests
 import streamlit as st
 from streamlit.components.v1 import iframe
 from streamlit_searchbox import st_searchbox
-from weekly import ensemble, fog_levels, hero as render_forecast_hero, render_summary, render_charts, render_day
+from weekly import (ensemble, fog_hours, fog_levels, hero as render_forecast_hero,
+                    render_charts, render_day, render_summary)
 from localities import DEFAULT_LOCALITY, search_localities
 from observations import (belgian_reports, charleroi_feel, closest_temperature,
                           nearby_observation, network_readings, reves_reading)
@@ -95,29 +96,33 @@ CSS = '''
 .weather-icon{--icon-size:25px;width:var(--icon-size);height:var(--icon-size);font-size:var(--icon-size);
     display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;line-height:1}
 .weather-icon img{width:100%;height:100%;object-fit:contain}
+.day-periods{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.day-period{display:flex;flex-direction:column;align-items:center;gap:7px;padding:11px 2px;
+    border-radius:14px;background:#12182b;border:1px solid #263244;color:#fff;text-align:center}
+.day-period strong{font-size:clamp(10px,3.1vw,15px)}
+.day-period .weather-icon{--icon-size:clamp(28px,9vw,42px)}
 .day-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .day-card{background:#12182b;border:1px solid #263244;border-radius:18px;color:#fff;padding:13px;text-align:center}
 .day-card b{display:block;font-size:16px}.day-card strong{display:block;font-size:22px;margin-top:7px}
 .temperature-map{max-width:900px;margin:auto;overflow:auto;max-height:72vh;overscroll-behavior:contain}
 .temperature-map img{display:block;max-width:none;height:auto}
+.temperature-map.is-fit{max-height:none;overflow:visible}
+.temperature-map.is-fit img{max-height:72vh;object-fit:contain}
 .forecast-day{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));align-items:center;
     background:linear-gradient(115deg,#153b78,#12274b);color:white;border:1px solid #648cc189;
     border-radius:16px;padding:12px;margin-bottom:6px;text-align:center;font-size:14px;gap:8px}
 .forecast-day > div:not(:first-child){border-left:1px solid #aac8ef55;padding-left:6px}
 .forecast-day .mobile-metric{display:none}
-.forecast-day > .forecast-fog{grid-column:1/-1;border-left:0;border-top:1px solid #aac8ef55;
-    padding:7px 2px 1px;text-align:left;font-size:.92em;white-space:normal}
-.forecast-fog .weather-icon{--icon-size:1.15em;margin-right:.25em}
 @media(max-width:600px){
     .forecast-day{grid-template-columns:.74fr 1.13fr .99fr .89fr 1.08fr 1.27fr;
         gap:0;padding:9px 4px;min-height:56px;font-size:clamp(9px,2.9vw,13px);
         -webkit-text-size-adjust:none;text-size-adjust:none;font-variant-numeric:tabular-nums}
     .forecast-day > div{padding:0 2px;line-height:1.25;overflow-wrap:normal}
     .forecast-day > div:not(:first-child){padding-left:2px}
-    .forecast-day > div:nth-child(2){white-space:nowrap}
+    .forecast-day > div:nth-child(2){white-space:normal}
     .forecast-day .weather-icon{--icon-size:clamp(15px,4.2vw,22px)}
     .forecast-day > div:nth-child(3){font-weight:750}
-    .forecast-day > div:nth-child(n+3):not(.forecast-fog){white-space:nowrap}
+    .forecast-day > div:nth-child(n+3){white-space:nowrap}
     .forecast-day > div:nth-child(2):last-child{grid-column:span 5;white-space:normal}
 }
 .risk{background:rgba(120,145,165,.07);border:1px solid rgba(135,153,176,.22);border-radius:17px;padding:16px 17px;margin:0 0 11px}
@@ -442,21 +447,22 @@ def locality_suggestions(query):
 
 
 hero = st.container()
-day_tab, summary_tab, alert_tab, graphs_tab, live_tab, radar_tab, public_tab, vigilance_tab, irm_tab = st.tabs(
-    ['🏠 Jour', '🗓️ Résumé 7j', '⚠️ Alertes', '📈 Graphiques',
-     'En direct', 'Radar pluie', 'Bulletin', 'Vigilance locale', 'Alertes IRM']
+day_tab, summary_tab, graphs_tab, live_tab, radar_tab, public_tab, vigilance_tab, irm_tab = st.tabs(
+    ['🏠 Jour', '🗓️ Résumé 7j', '📈 Graphiques',
+     'En direct', 'Radar pluie', 'Avertissements', 'Vigilance locale', 'Alertes IRM']
 )
 
 day_content = day_tab.container()
-with day_tab:
+day_alerts = day_tab.container()
+day_controls = day_tab.container()
+with day_controls:
     locality = st_searchbox(
         locality_suggestions, label='Localité en Belgique',
         placeholder='Ex. Namur ou 5000', debounce=350, edit_after_submit='option',
         default_options=[('Frasnes-lez-Gosselies · Hainaut', DEFAULT_LOCALITY)],
         key='locality_autocomplete',
     ) or DEFAULT_LOCALITY
-with alert_tab:
-    horizon = st.segmented_control('Période de vigilance et du bulletin', ['24 heures', '48 heures'],
+    horizon = st.segmented_control('Période de vigilance et des avertissements', ['24 heures', '48 heures'],
                                    default='24 heures', key='horizon')
 latitude, longitude = locality.latitude, locality.longitude
 
@@ -544,6 +550,7 @@ days = pd.date_range(first_day, periods=7, freq='D')
 week_index = pd.date_range(first_day, first_day + pd.DateOffset(days=7), freq='h', inclusive='left')
 weekly_frames = [all_datasets[name] for name in WEEKLY_MODELS if name in all_datasets]
 week = ensemble(weekly_frames, week_index)
+forecast_fog = fog_hours(weekly_frames, start)
 datasets = {}
 rain_datasets = {}
 for name in VIGILANCE_MODELS:
@@ -561,9 +568,9 @@ alerts = analyze(datasets, rain_datasets)
 peaks = {key: max((item['level'] for item in alerts[key]), default=0) for key, _, _ in EVENTS}
 max_level = max(peaks.values(), default=0)
 with day_content:
-    render_day(week, now)
+    render_day(week, now, latitude, longitude, forecast_fog)
 
-with alert_tab:
+with day_alerts:
     st.markdown(f'**{len(datasets)} source(s) active(s)** · Mis à jour à {now.strftime("%H:%M")} · Analyse sur {24 if horizon=="24 heures" else 48} h')
     if max_level:
         risks = ' · '.join(
@@ -572,7 +579,10 @@ with alert_tab:
         )
         banner = st.error if max_level >= 3 else st.warning
         banner(f'⚠️ **Risques à surveiller** : {risks}')
-    elif datasets:st.success('✅ Aucun signal de danger détecté dans les paramètres actuellement disponibles.')
+    elif datasets:
+        st.success('✅ Aucun signal de danger détecté dans les paramètres actuellement disponibles.')
+    else:
+        st.info('Données insuffisantes pour évaluer la vigilance locale.')
 
 @st.fragment(run_every=60)
 def render_live_media():
@@ -580,8 +590,9 @@ def render_live_media():
     st.subheader('Températures mesurées en Belgique')
     zoom = st.select_slider('Zoom de la carte', options=[100, 125, 150, 200, 250, 300],
                             value=100, format_func=lambda value: f'{value} %', key='temperature_zoom')
+    map_class = 'temperature-map is-fit' if zoom == 100 else 'temperature-map'
     st.markdown(
-        f'<div class="temperature-map" tabindex="0" role="region" aria-label="Carte des températures agrandie">'
+        f'<div class="{map_class}" tabindex="0" role="region" aria-label="Carte des températures">'
         f'<img src="{TEMPERATURE_MAP}?minute={minute}" alt="Températures mesurées en Belgique" '
         f'loading="lazy" style="width:{zoom}%"></div>',
         unsafe_allow_html=True,
@@ -600,7 +611,7 @@ with live_tab:
     render_live_media()
 
 with summary_tab:
-    render_summary(week, days, latitude, longitude, weekly_frames, start)
+    render_summary(week, days, latitude, longitude, forecast_fog)
 
 with graphs_tab:
     render_charts(week, days)

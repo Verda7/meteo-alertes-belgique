@@ -129,12 +129,18 @@ def hero(target, location, heading, row, conditions, observation, condition_hour
     <div class="sub">{html.escape(source)}</div></div>''', unsafe_allow_html=True)
 
 
+def fog_icon():
+    return weather_icon('🌫️', 'Brouillard possible', 'brouillard')
+
+
 def summary_icon(code, icon, label, night=False):
     asset = {0: 'ciel_clair', 1: 'peu_nuageux', 2: 'partiellement_nuageux'}.get(code) if not night else None
     return weather_icon(icon, label, asset)
 
 
-def period_summary_icon(hours, start, end, sunrise, sunset):
+def period_summary_icon(hours, start, end, sunrise, sunset, fog):
+    if ((fog >= start) & (fog < end)).any():
+        return fog_icon()
     lit_start, lit_end = max(start, sunrise), min(end, sunset)
     night = lit_start >= lit_end
     if night:
@@ -164,7 +170,22 @@ def period_summary_icon(hours, start, end, sunrise, sunset):
     return summary_icon(code, icon, label, night)
 
 
-def render_day(week, now):
+def render_day(week, now, latitude, longitude, fog):
+    day = now.normalize()
+    next_day = day + pd.DateOffset(days=1)
+    morning, noon, evening = (day.replace(hour=hour) for hour in (6, 12, 18))
+    periods = (
+        ('Matin', morning, noon, day),
+        ('Après-midi', noon, evening, day),
+        ('Soirée', evening, next_day, day),
+        ('Nuit', next_day, next_day.replace(hour=6), next_day),
+    )
+    cards = []
+    for label, start, end, date in periods:
+        sunrise, sunset = daylight_times(latitude, longitude, date)
+        icon = period_summary_icon(week, start, end, sunrise, sunset, fog)
+        cards.append(f'<div class="day-period"><strong>{label}</strong>{icon}</div>')
+    st.markdown('<div class="day-periods">' + ''.join(cards) + '</div>', unsafe_allow_html=True)
     valid_at = now.tz_convert('UTC').floor('h').tz_convert(now.tzinfo) + pd.Timedelta(hours=1)
     if valid_at not in week.index:
         st.info('Les prévisions de la prochaine heure sont indisponibles.')
@@ -197,13 +218,7 @@ def fog_hours(frames, start):
     return hours
 
 
-def fog_periods(hours):
-    periods = ((0, 6, 'nuit'), (6, 12, 'matin'), (12, 18, 'après-midi'), (18, 24, 'soirée'))
-    return [label for start, end, label in periods if ((hours.hour >= start) & (hours.hour < end)).any()]
-
-
-def render_summary(week, days, latitude, longitude, frames, start):
-    fog = fog_hours(frames, start)
+def render_summary(week, days, latitude, longitude, fog):
     st.caption('Min. / max. · Soleil estimé · Précipitations · Rafales max.')
     for day in days:
         hours = week.loc[week.index.date == day.date()]
@@ -213,21 +228,23 @@ def render_summary(week, days, latitude, longitude, frames, start):
         else:
             sunrise, sunset = daylight_times(latitude, longitude, day)
             six, noon, eighteen = (day.replace(hour=hour) for hour in (6, 12, 18))
-            periods = [(min(six, sunrise), noon), (noon, max(eighteen, sunset))]
-            icons = [period_summary_icon(hours, start, end, sunrise, sunset) for start, end in periods]
+            morning, evening = min(six, sunrise), max(eighteen, sunset)
+            periods = [(morning, noon), (noon, evening)]
+            icons = [period_summary_icon(hours, start, end, sunrise, sunset, fog) for start, end in periods]
+            day_fog = fog[fog.date == day.date()]
+            # Retain a night/evening signal if it lies outside the two daytime icons.
+            daytime_fog = ((day_fog >= morning) & (day_fog < evening)).any()
+            weather = ' → '.join(icons)
+            if len(day_fog) and not daytime_fog:
+                weather += ' ' + fog_icon()
             cells += [
-                ' → '.join(icons),
+                weather,
                 f'{measure(hours.temp.min(), "°")} / {measure(hours.temp.max(), "°")}',
                 f'<span class="mobile-metric">Soleil</span>☀️ {measure(hours.sun.sum(min_count=len(hours)) / 3600, " h", 1)}',
                 f'<span class="mobile-metric">Pluie</span>💧 {measure(hours.rain.sum(min_count=len(hours)), " mm", 1)}',
                 f'<span class="mobile-metric">Rafales</span>💨 {measure(hours.gust.max(), " km/h")}',
             ]
-        fog_note = ''
-        periods = fog_periods(fog[fog.date == day.date()])
-        if periods:
-            icon = weather_icon('🌫️', 'Brouillard', 'brouillard')
-            fog_note = f'<div class="forecast-fog">{icon}<strong>Brouillard possible</strong> · {", ".join(periods)}</div>'
-        st.markdown('<div class="forecast-day">' + ''.join(f'<div>{c}</div>' for c in cells) + fog_note + '</div>',
+        st.markdown('<div class="forecast-day">' + ''.join(f'<div>{c}</div>' for c in cells) + '</div>',
                     unsafe_allow_html=True)
 
 
@@ -268,6 +285,7 @@ def render_charts(week, days):
             low, high = values.min(), values.max()
             step = 1 if high - low <= 16 else 2 if high - low <= 32 else 5
             fig.update_yaxes(tickmode='linear', tick0=0, dtick=step, tickformat='+d',
+                             zeroline=True, zerolinecolor='#f4f7ff', zerolinewidth=3,
                              range=[floor(low / step) * step - step / 2,
                                     ceil(high / step) * step + step / 2], automargin=True)
         st.plotly_chart(fig, use_container_width=True, key=f'chart_{traces[0][0]}')
