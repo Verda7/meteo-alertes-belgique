@@ -414,4 +414,10 @@ def render_charts(week, days):
                              zeroline=True, zerolinecolor='#f4f7ff', zerolinewidth=3,
                              range=[floor(low / step) * step - step / 2,
                                     ceil(high / step) * step + step / 2], automargin=True)
+        elif unit == 'km/h':
+            peak = week[['wind', 'gust']].max().max()
+            step = 10 if peak < 60 else 20 if peak < 120 else 30
+            upper = (floor(peak / step) + 1) * step
+            fig.update_yaxes(tickmode='linear', tick0=0, dtick=step,
+                             range=[0, upper], automargin=True)
         st.plotly_chart(fig, use_container_width=True, key=f'chart_{traces[0][0]}')
