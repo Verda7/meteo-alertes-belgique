@@ -96,6 +96,11 @@ CSS = '''
 .weather-icon{--icon-size:25px;width:var(--icon-size);height:var(--icon-size);font-size:var(--icon-size);
     display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;line-height:1}
 .weather-icon img{width:100%;height:100%;object-fit:contain}
+.moon-cloud{position:relative;width:1em;height:1em;display:inline-block;line-height:1}
+.moon-cloud span{position:absolute}
+.moon-cloud span:first-child{font-size:.83em;top:0;left:0}
+.moon-cloud span:last-child{right:0;bottom:0;font-size:.55em}
+.moon-cloud.larger-cloud span:last-child{font-size:.78em}
 .day-periods{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
 .day-period,.day-card{background:linear-gradient(145deg,#2e5d98,#244775);
     border:1px solid #6e91bd;color:#fff;text-align:center}

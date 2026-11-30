@@ -29,8 +29,13 @@ def ensemble(frames, index):
 def weather(code, night=False):
     if pd.isna(code): return '…', 'Conditions indisponibles'
     if code == 0: return ('🌙', 'Ciel serein') if night else ('☀️', 'Ciel dégagé')
-    if code == 1: return ('☁️' if night else '🌤️'), 'Peu nuageux'
-    if code == 2: return ('☁️' if night else '🌤️'), 'Partiellement nuageux'
+    if code in (1, 2):
+        label = 'Peu nuageux' if code == 1 else 'Partiellement nuageux'
+        if night:
+            cloud_size = 'small-cloud' if code == 1 else 'larger-cloud'
+            return (f'<span class="moon-cloud {cloud_size}" aria-hidden="true">'
+                    '<span>🌙</span><span>☁️</span></span>'), label
+        return '🌤️', label
     if code == 3: return '☁️', 'Couvert'
     if code <= 48: return '🌫️', 'Brouillard'
     if 71 <= code <= 77 or code in (85, 86): return '🌨️', 'Neige'
@@ -113,7 +118,9 @@ def local_banner_sky(conditions, observation, condition_hour, night):
     if night and code == 0 and condition == 'Ciel clair':
         condition = 'Ciel serein'
     icon, _ = weather(code, night=night)
-    if code == 3 or (night and code in (0, 1, 2)) or (observation and observation[0] is not None):
+    if code == 2 and not night:
+        asset = 'partiellement_nuageux'
+    elif code == 3 or (night and code in (0, 1, 2)) or (observation and observation[0] is not None):
         asset = None
     return weather_icon(icon, condition, asset), condition, source
 

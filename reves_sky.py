@@ -1,7 +1,7 @@
 """Observation du ciel à Charleroi pour le bandeau de Rèves."""
 
 from solar_display import daylight_times
-from weekly import local_banner_sky, weather_icon
+from weekly import local_banner_sky, weather, weather_icon
 
 REVES_COORDINATES = (50.5384, 4.4523)
 OBSERVED_ICONS = {
@@ -28,7 +28,8 @@ def reves_banner_sky(observation, now, valid_at, conditions):
         if night and code == 0:
             icon, label = '🌙', 'Ciel serein'
         elif night and code in (1, 2):
-            icon = '☁️'
+            icon, _ = weather(code, night=True)
         label = description or label
-        return weather_icon(icon, label), label, source
+        asset = 'partiellement_nuageux' if code == 2 and not night else None
+        return weather_icon(icon, label, asset), label, source
     return local_banner_sky(conditions, observation, valid_at, night)
