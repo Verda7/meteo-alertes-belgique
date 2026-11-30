@@ -11,7 +11,7 @@ from PIL import Image
 
 WMS = 'https://view.eumetsat.int/geoserver/wms'
 LAYER = 'msg_fes:clm'
-MAX_IMAGE_AGE = timedelta(minutes=45)
+MAX_IMAGE_AGE = timedelta(minutes=20)
 # Palette de la légende WMS, valeurs approchées pour tolérer le rééchantillonnage.
 CLEAR_COLORS = ((0, 192, 0), (0, 0, 255))
 CLOUD_COLOR = (255, 255, 255)
@@ -84,5 +84,5 @@ def satellite_sky(latitude, longitude, now):
         return None
     code = sum(fraction >= limit for limit in (.10, .40, .70))
     description = 'Très nuageux' if code == 3 and fraction < .90 else None
-    source = f'Satellite EUMETSAT · {timestamp.astimezone(now.tzinfo):%H:%M}'
+    source = 'Satellite EUMETSAT'
     return code, description, source
