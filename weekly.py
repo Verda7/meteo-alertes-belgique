@@ -178,25 +178,32 @@ def render_day(week, now):
     st.caption(f'Prévisions de la prochaine heure · {valid_at:%d/%m à %H:%M} · Heure belge')
 
 
-def render_week(week):
-    st.caption('Prévisions heure par heure · Heure belge')
-    hourly = week[['temp', 'feel', 'rain', 'wind', 'gust']].dropna(how='all').copy()
-    if hourly.empty:
-        st.info('Les prévisions horaires sont indisponibles.')
-        return
-    hourly.index = hourly.index.strftime('%d/%m %H:%M')
-    hourly.index.name = 'Date et heure'
-    st.dataframe(hourly.reset_index(), hide_index=True, use_container_width=True, height=420,
-                 column_config={
-                     'temp': st.column_config.NumberColumn('Température', format='%.1f °C'),
-                     'feel': st.column_config.NumberColumn('Ressenti', format='%.1f °C'),
-                     'rain': st.column_config.NumberColumn('Précipitations', format='%.1f mm'),
-                     'wind': st.column_config.NumberColumn('Vent', format='%.0f km/h'),
-                     'gust': st.column_config.NumberColumn('Rafales', format='%.0f km/h'),
-                 })
+def fog_levels(frame):
+    values = frame.reindex(columns=['visibility', 'rh', 'temp', 'dew', 'lowcloud', 'code'])
+    visibility = values['visibility']
+    levels = pd.Series(0, index=frame.index, dtype=int)
+    for level, limit in enumerate((1000, 500, 200, 50), 1):
+        levels = levels.mask(visibility.lt(limit), level)
+    proxy = values['rh'].ge(97) & (values['temp'] - values['dew']).le(1) & values['lowcloud'].ge(70)
+    return levels.mask(levels.eq(0) & (values['code'].isin([45, 48]) | (visibility.isna() & proxy)), 1)
 
 
-def render_summary(week, days, latitude, longitude):
+def fog_hours(frames, start):
+    hours = pd.DatetimeIndex([], tz=start.tz)
+    for frame in frames:
+        # Un signal de courte durée peut disparaître dans le code météo dominant.
+        forecast = frame.loc[frame['time'].ge(start)]
+        hours = hours.union(pd.DatetimeIndex(forecast.loc[fog_levels(forecast).gt(0), 'time']))
+    return hours
+
+
+def fog_periods(hours):
+    periods = ((0, 6, 'nuit'), (6, 12, 'matin'), (12, 18, 'après-midi'), (18, 24, 'soirée'))
+    return [label for start, end, label in periods if ((hours.hour >= start) & (hours.hour < end)).any()]
+
+
+def render_summary(week, days, latitude, longitude, frames, start):
+    fog = fog_hours(frames, start)
     st.caption('Min. / max. · Soleil estimé · Précipitations · Rafales max.')
     for day in days:
         hours = week.loc[week.index.date == day.date()]
@@ -215,7 +222,12 @@ def render_summary(week, days, latitude, longitude):
                 f'<span class="mobile-metric">Pluie</span>💧 {measure(hours.rain.sum(min_count=len(hours)), " mm", 1)}',
                 f'<span class="mobile-metric">Rafales</span>💨 {measure(hours.gust.max(), " km/h")}',
             ]
-        st.markdown('<div class="forecast-day">' + ''.join(f'<div>{c}</div>' for c in cells) + '</div>',
+        fog_note = ''
+        periods = fog_periods(fog[fog.date == day.date()])
+        if periods:
+            icon = weather_icon('🌫️', 'Brouillard', 'brouillard')
+            fog_note = f'<div class="forecast-fog">{icon}<strong>Brouillard possible</strong> · {", ".join(periods)}</div>'
+        st.markdown('<div class="forecast-day">' + ''.join(f'<div>{c}</div>' for c in cells) + fog_note + '</div>',
                     unsafe_allow_html=True)
 
 

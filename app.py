@@ -11,7 +11,7 @@ import requests
 import streamlit as st
 from streamlit.components.v1 import iframe
 from streamlit_searchbox import st_searchbox
-from weekly import ensemble, hero as render_forecast_hero, render_summary, render_charts, render_day, render_week
+from weekly import ensemble, fog_levels, hero as render_forecast_hero, render_summary, render_charts, render_day
 from localities import DEFAULT_LOCALITY, search_localities
 from observations import (belgian_reports, charleroi_feel, closest_temperature,
                           nearby_observation, network_readings, reves_reading)
@@ -34,17 +34,17 @@ PUBLIC_RISKS = {
 
 TZ = BELGIAN_TIME
 MODELS = {
-    'Best match': ('forecast', 'best_match'),
     'AROME France HD': ('forecast', 'meteofrance_arome_france_hd'),
     'ICON-D2': ('forecast', 'dwd_icon_d2_native'),
-    'ECMWF IFS': ('forecast', 'ecmwf_ifs025'),
+    'ECMWF IFS 9 km': ('forecast', 'ecmwf_ifs'),
+    'ECMWF IFS 0,25°': ('forecast', 'ecmwf_ifs025'),
     'ICON-EU': ('forecast', 'dwd_icon_eu_native'),
     'ICON Global': ('forecast', 'icon_global'),
 }
 CONDITION_MODELS = ('AROME France HD', 'ICON-D2')
-OPENING_MODELS = ('AROME France HD', 'ICON-D2', 'ECMWF IFS', 'ICON Global')
-WEEKLY_MODELS = ('AROME France HD', 'ICON-D2', 'ICON-EU', 'ECMWF IFS')
-DISPLAY_MODELS = ('Best match', 'ECMWF IFS', 'ICON-EU', 'AROME France HD')
+OPENING_MODELS = ('AROME France HD', 'ICON-D2', 'ECMWF IFS 0,25°', 'ICON Global')
+WEEKLY_MODELS = ('AROME France HD', 'ICON-D2', 'ECMWF IFS 9 km', 'ECMWF IFS 0,25°', 'ICON-EU')
+VIGILANCE_MODELS = tuple(name for name in WEEKLY_MODELS if name != 'ECMWF IFS 9 km')
 # Minimum local inspiré des cumuls de référence de l’IRM, en mm sur 1 h, 6 h et 24 h.
 RAIN_THRESHOLDS = ((20, 20, 25), (31, 41, 51), (50, 60, 100))
 RADAR_URL = 'https://www.meteo.be/fr/meteo/previsions/precipitations'
@@ -105,6 +105,9 @@ CSS = '''
     border-radius:16px;padding:12px;margin-bottom:6px;text-align:center;font-size:14px;gap:8px}
 .forecast-day > div:not(:first-child){border-left:1px solid #aac8ef55;padding-left:6px}
 .forecast-day .mobile-metric{display:none}
+.forecast-day > .forecast-fog{grid-column:1/-1;border-left:0;border-top:1px solid #aac8ef55;
+    padding:7px 2px 1px;text-align:left;font-size:.92em;white-space:normal}
+.forecast-fog .weather-icon{--icon-size:1.15em;margin-right:.25em}
 @media(max-width:600px){
     .forecast-day{grid-template-columns:.74fr 1.13fr .99fr .89fr 1.08fr 1.27fr;
         gap:0;padding:9px 4px;min-height:56px;font-size:clamp(9px,2.9vw,13px);
@@ -114,7 +117,7 @@ CSS = '''
     .forecast-day > div:nth-child(2){white-space:nowrap}
     .forecast-day .weather-icon{--icon-size:clamp(15px,4.2vw,22px)}
     .forecast-day > div:nth-child(3){font-weight:750}
-    .forecast-day > div:nth-child(n+3){white-space:nowrap}
+    .forecast-day > div:nth-child(n+3):not(.forecast-fog){white-space:nowrap}
     .forecast-day > div:nth-child(2):last-child{grid-column:span 5;white-space:normal}
 }
 .risk{background:rgba(120,145,165,.07);border:1px solid rgba(135,153,176,.22);border-radius:17px;padding:16px 17px;margin:0 0 11px}
@@ -317,9 +320,6 @@ def event_from_frame(df):
     snow=pd.to_numeric(x.snow,errors='coerce')
     gust=pd.to_numeric(x.gust,errors='coerce')
     rh=pd.to_numeric(x.rh,errors='coerce')
-    dew=pd.to_numeric(x.dew,errors='coerce')
-    vis=pd.to_numeric(x.visibility,errors='coerce')
-    lowcloud=pd.to_numeric(x.lowcloud,errors='coerce')
     codes=pd.to_numeric(x.code,errors='coerce')
     result = {key: pd.Series(0, index=x.index, dtype=int) for key, _, _ in EVENTS if key != 'pluie'}
     for key, temperatures in [('gel', temp), ('gel_sol', pd.to_numeric(x.ground, errors='coerce'))]:
@@ -332,11 +332,7 @@ def event_from_frame(df):
     result['neige']=pd.Series(0,index=x.index,dtype=int).mask(snow>0,1).mask(snow>=0.5,2).mask(snow>=2,3).mask(snow>=5,4)
     result['vent']=pd.Series(0,index=x.index,dtype=int).mask(gust>=60,1).mask(gust>=75,2).mask(gust>=90,3).mask(gust>=110,4)
     result['orage']=pd.Series(0,index=x.index,dtype=int).mask(codes.isin([95,96,97,99]),2).mask(codes.isin([96,97,99]),3)
-    # True visibility preferred; humidity/low cloud proxy only indicates *potential*.
-    fog=pd.Series(0,index=x.index,dtype=int).mask(vis<1000,1).mask(vis<500,2).mask(vis<200,3).mask(vis<50,4)
-    proxy=(rh>=97)&((temp-dew)<=1.0)&(lowcloud>=70)
-    fog=fog.mask(vis.isna()&proxy,1)
-    result['brouillard']=fog
+    result['brouillard'] = fog_levels(x)
     return result
 
 
@@ -446,10 +442,8 @@ def locality_suggestions(query):
 
 
 hero = st.container()
-selected_models = st.multiselect('Sélection des modèles', list(MODELS), default=list(DISPLAY_MODELS),
-                                 help='Pour Jour, Semaine, Résumé 7j et Graphiques. La vigilance garde ses modèles dédiés.')
-day_tab, week_tab, summary_tab, alert_tab, graphs_tab, live_tab, radar_tab, public_tab, vigilance_tab, irm_tab = st.tabs(
-    ['🏠 Jour', '📅 Semaine', '🗓️ Résumé 7j', '⚠️ Alertes', '📈 Graphiques',
+day_tab, summary_tab, alert_tab, graphs_tab, live_tab, radar_tab, public_tab, vigilance_tab, irm_tab = st.tabs(
+    ['🏠 Jour', '🗓️ Résumé 7j', '⚠️ Alertes', '📈 Graphiques',
      'En direct', 'Radar pluie', 'Bulletin', 'Vigilance locale', 'Alertes IRM']
 )
 
@@ -466,7 +460,6 @@ with alert_tab:
                                    default='24 heures', key='horizon')
 latitude, longitude = locality.latitude, locality.longitude
 
-forecast_models = selected_models or list(DISPLAY_MODELS)
 now = pd.Timestamp.now(tz=TZ)
 start = now.tz_convert('UTC').floor('h').tz_convert(TZ)
 hours = 24 if horizon == '24 heures' else 48
@@ -474,9 +467,7 @@ end = start + pd.Timedelta(hours=hours)
 all_datasets = {}
 errors = {}
 with st.spinner('Analyse des prévisions en cours…'):
-    active_models = dict.fromkeys((*forecast_models, *WEEKLY_MODELS, *OPENING_MODELS))
-    for name in active_models:
-        endpoint, model = MODELS[name]
+    for name, (endpoint, model) in MODELS.items():
         try:
             frame = open_model(endpoint, model, latitude, longitude)
             if frame['temp'].notna().any():
@@ -551,10 +542,11 @@ with hero:
 first_day = now.normalize()
 days = pd.date_range(first_day, periods=7, freq='D')
 week_index = pd.date_range(first_day, first_day + pd.DateOffset(days=7), freq='h', inclusive='left')
-week = ensemble([all_datasets[name] for name in forecast_models if name in all_datasets], week_index)
+weekly_frames = [all_datasets[name] for name in WEEKLY_MODELS if name in all_datasets]
+week = ensemble(weekly_frames, week_index)
 datasets = {}
 rain_datasets = {}
-for name in WEEKLY_MODELS:
+for name in VIGILANCE_MODELS:
     if name not in all_datasets:
         continue
     frame = all_datasets[name]
@@ -570,9 +562,6 @@ peaks = {key: max((item['level'] for item in alerts[key]), default=0) for key, _
 max_level = max(peaks.values(), default=0)
 with day_content:
     render_day(week, now)
-
-with week_tab:
-    render_week(week)
 
 with alert_tab:
     st.markdown(f'**{len(datasets)} source(s) active(s)** · Mis à jour à {now.strftime("%H:%M")} · Analyse sur {24 if horizon=="24 heures" else 48} h')
@@ -611,7 +600,7 @@ with live_tab:
     render_live_media()
 
 with summary_tab:
-    render_summary(week, days, latitude, longitude)
+    render_summary(week, days, latitude, longitude, weekly_frames, start)
 
 with graphs_tab:
     render_charts(week, days)
