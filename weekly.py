@@ -125,13 +125,20 @@ def hero(target, location, heading, row, conditions, observation, condition_hour
         icon = weather_icon(icon, condition)
     temp = measure(row.get('temp', float('nan')), ' °C', 1)
     feel = measure(row.get('feel', float('nan')), ' °C', 1)
-    sky_note = '' if source.startswith('Observé à EBCI') else f'<div class="sub">{html.escape(source)}</div>'
+    sky_note = ''
+    if source and not source.startswith(('Observé à EBCI', 'Estimation')):
+        sky_note = f'<div class="sub">{html.escape(source)}</div>'
+    heading_note = ''
+    if heading and not heading.startswith('Estimation'):
+        heading_note = f'<div class="hero-heading">{html.escape(heading)} · Heure belge</div>'
     feel_source = row.get('feel_source', '')
-    feel_note = f'<div class="sub">{html.escape(feel_source)}</div>' if feel_source else ''
+    feel_note = ''
+    if feel_source and not feel_source.startswith('Estimation'):
+        feel_note = f'<div class="sub">{html.escape(feel_source)}</div>'
     target.markdown(f'''<div class="hero hero-{background}"><h1>Météo</h1>
     <div class="hero-location">{html.escape(location)}</div>
     <div class="sub">© 2026 David Vergucht</div>
-    <div class="hero-heading">{html.escape(heading)} · Heure belge</div>
+    {heading_note}
     <div class="forecast-current"><div><div class="forecast-temperature">{temp}</div>
     <div class="forecast-feel">Ressenti {feel}{feel_note}</div><div class="forecast-condition">{html.escape(condition)}</div></div>{icon}</div>
     {sky_note}</div>''', unsafe_allow_html=True)
