@@ -490,17 +490,26 @@ with st.spinner('Analyse des prévisions en cours…'):
         except (ValueError, requests.RequestException, TypeError):
             continue
 
+def use_nearby_sky(observation, conditions):
+    # Overcast at a neighbouring station may be a different cloud field.
+    if observation and observation[0] == 3:
+        cloud = conditions.get('cloud', float('nan'))
+        if cloud < 70 or (pd.isna(cloud) and conditions.get('code') in (0, 1, 2)):
+            return None
+    return observation
+
+
 def render_live_hero(current_time):
     current_hour = current_time.tz_convert('UTC').floor('h').tz_convert(TZ)
     hour_index = pd.DatetimeIndex([current_hour])
     next_hour = current_hour + pd.Timedelta(hours=1)
-    sky_hour = next_hour if current_time - current_hour >= pd.Timedelta(minutes=30) else current_hour
+    sky_hour = current_hour
     sky = ensemble([all_datasets[name] for name in CONDITION_MODELS if name in all_datasets],
                    pd.DatetimeIndex([current_hour, next_hour]))
     conditions = sky.loc[sky_hour]
     has_sky_data = pd.notna(conditions.get('code')) or pd.notna(conditions.get('cloud'))
-    if sky_hour != current_hour and not has_sky_data:
-        sky_hour = current_hour
+    if not has_sky_data:
+        sky_hour = next_hour
         conditions = sky.loc[sky_hour]
     reports = belgian_reports()
     is_reves_area = locality.name.casefold() in {'rèves', 'frasnes-lez-gosselies', 'les bons villers'}
@@ -510,11 +519,12 @@ def render_live_hero(current_time):
             [report for report in reports if report.get('icaoId') == 'EBCI'],
             *REVES_COORDINATES, current_time, include_distance=False,
         )
+        reves_observation = use_nearby_sky(reves_observation, conditions)
         reves_sky = reves_banner_sky(reves_observation, current_time, sky_hour, conditions)
         observation = None
     else:
         reves_sky = None
-        observation = nearby_observation(reports, latitude, longitude, current_time)
+        observation = use_nearby_sky(nearby_observation(reports, latitude, longitude, current_time), conditions)
     reading = reves_reading() if is_reves_area else None
     measured = None
     if reading and pd.Timedelta(minutes=-2) <= current_time - reading[0] <= pd.Timedelta(minutes=30):

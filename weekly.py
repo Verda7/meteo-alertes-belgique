@@ -75,6 +75,8 @@ def station_condition(row):
         return 1, 'peu_nuageux', 'Peu nuageux'
     if sun >= .25 or code == 2 or cloud < 70:
         return 2, 'partiellement_nuageux', 'Partiellement nuageux'
+    if pd.notna(cloud) and cloud < 90:
+        return 3, 'tres_nuageux', 'Très nuageux'
     if code == 3 or pd.notna(cloud):
         return 3, 'tres_nuageux', 'Couvert'
     return code, None, weather(code)[1]
@@ -257,8 +259,8 @@ def render_day(week, now, latitude, longitude, fog, observed_icon, frames):
             else:
                 temperature, feel = lowest_dawn(frames, sunrise)
         elif label == 'Soirée':
-            caption = 'À 18 h'
-            temperature, feel = week[['temp', 'feel']].reindex([start]).iloc[0]
+            caption = 'Max en début de soirée'
+            temperature, feel = period_temperature(week, start, start.replace(hour=21), 'max')
         else:
             afternoon = label == 'Après-midi'
             caption = 'Max. de l’après-midi' if afternoon else 'Min. de la nuit'
