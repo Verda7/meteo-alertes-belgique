@@ -1,0 +1,88 @@
+"""Couverture nuageuse locale à partir du masque MSG d’EUMETSAT."""
+
+from datetime import datetime, timedelta
+from io import BytesIO
+from math import cos, radians
+from xml.etree import ElementTree
+
+import requests
+import streamlit as st
+from PIL import Image
+
+WMS = 'https://view.eumetsat.int/geoserver/wms'
+LAYER = 'msg_fes:clm'
+MAX_IMAGE_AGE = timedelta(minutes=45)
+# Palette de la légende WMS, valeurs approchées pour tolérer le rééchantillonnage.
+CLEAR_COLORS = ((0, 192, 0), (0, 0, 255))
+CLOUD_COLOR = (255, 255, 255)
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def latest_cloud_image():
+    try:
+        response = requests.get(WMS, params={'service': 'WMS', 'version': '1.3.0',
+                                             'request': 'GetCapabilities'}, timeout=4)
+        response.raise_for_status()
+        for layer in ElementTree.fromstring(response.content).findall('.//{*}Layer'):
+            if layer.findtext('{*}Name') != LAYER:
+                continue
+            dimension = layer.find("{*}Dimension[@name='time']")
+            if dimension is not None:
+                timestamp = datetime.fromisoformat(dimension.attrib['default'].replace('Z', '+00:00'))
+                return timestamp if timestamp.tzinfo is not None else None
+    except (requests.RequestException, ElementTree.ParseError, KeyError, ValueError):
+        return None
+    return None
+
+
+def cloud_fraction(image):
+    clear = cloudy = 0
+    for red, green, blue, alpha in image.convert('RGBA').getdata():
+        if alpha < 240:
+            continue
+        rgb = (red, green, blue)
+        if all(abs(a - b) <= 75 for a, b in zip(rgb, CLOUD_COLOR)):
+            cloudy += 1
+        elif any(all(abs(a - b) <= 75 for a, b in zip(rgb, color)) for color in CLEAR_COLORS):
+            clear += 1
+    valid = clear + cloudy
+    if valid < image.width * image.height * .75:
+        return None
+    return cloudy / valid
+
+
+@st.cache_data(ttl=300, max_entries=256, show_spinner=False)
+def local_cloud_fraction(latitude, longitude, timestamp):
+    # Un carré d’environ 14 km de côté centré sur la localité.
+    lat_radius = .063
+    lon_radius = lat_radius / cos(radians(latitude))
+    bounds = (longitude - lon_radius, latitude - lat_radius,
+              longitude + lon_radius, latitude + lat_radius)
+    try:
+        response = requests.get(WMS, params={
+            'service': 'WMS', 'version': '1.1.1', 'request': 'GetMap',
+            'layers': LAYER, 'styles': '', 'srs': 'EPSG:4326',
+            'bbox': ','.join(f'{value:.6f}' for value in bounds),
+            'width': 33, 'height': 33, 'format': 'image/png', 'transparent': 'true',
+            'time': timestamp.isoformat().replace('+00:00', 'Z'),
+        }, timeout=4)
+        response.raise_for_status()
+        with Image.open(BytesIO(response.content), formats=['PNG']) as image:
+            if image.size == (33, 33):
+                return cloud_fraction(image)
+    except (requests.RequestException, OSError, Image.DecompressionBombError):
+        return None
+    return None
+
+
+def satellite_sky(latitude, longitude, now):
+    timestamp = latest_cloud_image()
+    if timestamp is None or not timedelta(0) <= now - timestamp <= MAX_IMAGE_AGE:
+        return None
+    fraction = local_cloud_fraction(latitude, longitude, timestamp)
+    if fraction is None:
+        return None
+    code = sum(fraction >= limit for limit in (.10, .40, .70))
+    description = 'Très nuageux' if code == 3 and fraction < .90 else None
+    source = f'Satellite EUMETSAT · {timestamp.astimezone(now.tzinfo):%H:%M}'
+    return code, description, source

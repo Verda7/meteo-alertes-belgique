@@ -5,3 +5,4 @@ plotly>=5.24,<7
 tzdata>=2025.2
 streamlit-searchbox>=0.1.24,<1
 astral==3.2
+Pillow>=10,<13

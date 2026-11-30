@@ -18,6 +18,7 @@ from observations import (belgian_reports, charleroi_feel, closest_temperature,
                           nearby_observation, network_readings, reves_reading)
 from reves_sky import REVES_COORDINATES, reves_banner_sky
 from solar_display import daylight_times, sky_background
+from satellite import satellite_sky
 from official import COLORS as IRM_COLORS, COLOR_INDICATORS, ZONES, current_warnings, official_feed
 from xml.etree.ElementTree import ParseError
 
@@ -513,18 +514,24 @@ def render_live_hero(current_time):
         conditions = sky.loc[sky_hour]
     reports = belgian_reports()
     is_reves_area = locality.name.casefold() in {'rèves', 'frasnes-lez-gosselies', 'les bons villers'}
+    def best_sky(observation):
+        if observation and observation[0] is not None and observation[0] > 3:
+            return observation
+        satellite = satellite_sky(latitude, longitude, current_time)
+        return satellite or use_nearby_sky(observation, conditions)
+
     reves_observation = None
     if is_reves_area:
         reves_observation = nearby_observation(
             [report for report in reports if report.get('icaoId') == 'EBCI'],
             *REVES_COORDINATES, current_time, include_distance=False,
         )
-        reves_observation = use_nearby_sky(reves_observation, conditions)
+        reves_observation = best_sky(reves_observation)
         reves_sky = reves_banner_sky(reves_observation, current_time, sky_hour, conditions)
         observation = None
     else:
         reves_sky = None
-        observation = use_nearby_sky(nearby_observation(reports, latitude, longitude, current_time), conditions)
+        observation = best_sky(nearby_observation(reports, latitude, longitude, current_time))
     reading = reves_reading() if is_reves_area else None
     measured = None
     if reading and pd.Timedelta(minutes=-2) <= current_time - reading[0] <= pd.Timedelta(minutes=30):
