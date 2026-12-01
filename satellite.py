@@ -9,6 +9,8 @@ import requests
 import streamlit as st
 from PIL import Image
 
+from weekly import day_cloud_condition
+
 WMS = 'https://view.eumetsat.int/geoserver/wms'
 LAYER = 'msg_fes:clm'
 MAX_IMAGE_AGE = timedelta(minutes=20)
@@ -75,13 +77,16 @@ def local_cloud_fraction(latitude, longitude, timestamp):
     return None
 
 
-def satellite_sky(latitude, longitude, now):
+def satellite_sky(latitude, longitude, now, *, night):
     timestamp = latest_cloud_image()
     if timestamp is None or not timedelta(0) <= now - timestamp <= MAX_IMAGE_AGE:
         return None
     fraction = local_cloud_fraction(latitude, longitude, timestamp)
     if fraction is None:
         return None
+    if not night:
+        code, description = day_cloud_condition(fraction * 100)
+        return code, description, 'Satellite EUMETSAT'
     code = sum(fraction >= limit for limit in (.10, .40, .70))
     description = 'Très nuageux' if code == 3 and fraction < .90 else None
     source = 'Satellite EUMETSAT'

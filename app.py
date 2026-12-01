@@ -11,7 +11,7 @@ import requests
 import streamlit as st
 from streamlit.components.v1 import iframe
 from streamlit_searchbox import st_searchbox
-from weekly import (confirmed_fog_hours, ensemble, fog_levels, hero as render_forecast_hero,
+from weekly import (confirmed_fog_hours, day_cloud_condition, ensemble, fog_levels, hero as render_forecast_hero,
                     render_charts, render_day, render_summary)
 from localities import DEFAULT_LOCALITY, search_localities
 from observations import (belgian_reports, charleroi_feel, closest_temperature,
@@ -520,18 +520,33 @@ def render_live_hero(current_time):
         conditions = sky.loc[sky_hour]
     reports = belgian_reports()
     is_reves_area = locality.name.casefold() in {'rèves', 'frasnes-lez-gosselies', 'les bons villers'}
+    sunrise, sunset = daylight_times(latitude, longitude, current_time)
+    sky_sunrise, sky_sunset = daylight_times(*REVES_COORDINATES, current_time) if is_reves_area else (sunrise, sunset)
+    sky_night = not sky_sunrise <= current_time < sky_sunset
+
     def best_sky(observation):
         if observation and observation[0] is not None and observation[0] > 3:
             return observation
-        satellite = satellite_sky(latitude, longitude, current_time)
-        if satellite and satellite[0] == 0:
-            cloud = conditions.get('cloud', float('nan'))
-            model_clouds = cloud >= 40 or (pd.isna(cloud) and conditions.get('code') in (2, 3))
-            observed_clouds = observation and observation[0] in (2, 3)
-            if model_clouds or observed_clouds:
-                source = 'Satellite et observation voisine' if observed_clouds else 'Satellite et modèles locaux'
-                return 2, 'Partiellement nuageux', source
-        return satellite or use_nearby_sky(observation, conditions)
+        satellite = satellite_sky(latitude, longitude, current_time, night=sky_night)
+        selected = satellite or use_nearby_sky(observation, conditions)
+        cloud = conditions.get('cloud', float('nan'))
+        if not sky_night and pd.notna(cloud):
+            code, label = day_cloud_condition(cloud)
+            if satellite:
+                if satellite[0] >= 2 or code < 2:
+                    return satellite
+            elif not observation or observation[0] not in (0, 1, 2, 3):
+                return selected
+            return code, label, 'Estimation des modèles locaux'
+        if selected and selected[0] in (0, 1):
+            if cloud >= 70:
+                label = 'Couvert' if cloud >= 90 else 'Très nuageux'
+                return 3, label, 'Estimation des modèles locaux'
+            if cloud >= 40 or (pd.isna(cloud) and conditions.get('code') in (2, 3)):
+                return 2, 'Partiellement nuageux', 'Estimation des modèles locaux'
+            if satellite and observation and observation[0] in (2, 3):
+                return 2, 'Partiellement nuageux', 'Satellite et observation voisine'
+        return selected
 
     reves_observation = None
     if is_reves_area:
@@ -571,7 +586,6 @@ def render_live_hero(current_time):
         heading = f'Estimation locale · {current_hour:%d/%m à %H:%M}'
         values = ensemble([all_datasets[name] for name in OPENING_MODELS if name in all_datasets],
                           hour_index).iloc[0]
-    sunrise, sunset = daylight_times(latitude, longitude, current_time)
     icon = render_forecast_hero(st, locality.name, heading, values, conditions, observation, sky_hour,
                          reves_sky=reves_sky, night=not sunrise <= current_time < sunset,
                          background=sky_background(current_time, sunrise, sunset))

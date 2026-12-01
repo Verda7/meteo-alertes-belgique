@@ -69,15 +69,21 @@ def station_condition(row):
     if rain > .05 or row.get('rain_probability', float('nan')) >= 45 or code in (51, 53, 55, 61, 80):
         icon = 'eclaircies_pluie' if sun >= .15 or cloud < 78 else 'pluie_faible'
         return 61, icon, 'Averses faibles' if code == 80 else 'Pluie faible'
-    if code == 0 or cloud < 22:
+    if pd.notna(cloud):
+        if cloud >= 70:
+            return 3, 'tres_nuageux', 'Très nuageux' if cloud < 90 else 'Couvert'
+        if cloud >= 40:
+            return 2, 'partiellement_nuageux', 'Partiellement nuageux'
+        if cloud >= 22:
+            return 1, 'peu_nuageux', 'Peu nuageux'
         return 0, 'ciel_clair', 'Ciel clair'
-    if sun >= .65 or code == 1 or cloud < 45:
+    if code == 0:
+        return 0, 'ciel_clair', 'Ciel clair'
+    if code == 1:
         return 1, 'peu_nuageux', 'Peu nuageux'
-    if sun >= .25 or code == 2 or cloud < 70:
+    if code == 2:
         return 2, 'partiellement_nuageux', 'Partiellement nuageux'
-    if pd.notna(cloud) and cloud < 90:
-        return 3, 'tres_nuageux', 'Très nuageux'
-    if code == 3 or pd.notna(cloud):
+    if code == 3:
         return 3, 'tres_nuageux', 'Couvert'
     return code, None, weather(code)[1]
 
@@ -113,6 +119,25 @@ def weather_icon(symbol, label, asset=None, *, with_sun=False):
     return f'<span class="weather-icon" role="img" aria-label="{title}" title="{title}">{symbol}</span>'
 
 
+DAY_SKY_LABELS = ('Ensoleillé', 'Peu nuageux', 'Partiellement nuageux', 'Très nuageux', 'Couvert')
+DAY_SKY_ASSETS = ('ciel_clair', 'peu_nuageux', 'partiellement_nuageux', 'tres_nuageux', None)
+
+
+def day_cloud_condition(cloud):
+    # Round exact halves up, as for the displayed temperatures.
+    percent = floor(cloud + 0.5)
+    category = sum(percent > limit for limit in (10, 30, 70, 90))
+    return min(category, 3), DAY_SKY_LABELS[category]
+
+
+def day_sky_icon(code, label):
+    # Code 3 covers both very cloudy and overcast skies.
+    category = DAY_SKY_LABELS.index(label) if label else (4 if code == 3 else int(code))
+    label = DAY_SKY_LABELS[category]
+    symbol, _ = weather(code)
+    return weather_icon(symbol, label, DAY_SKY_ASSETS[category]), label
+
+
 def local_banner_sky(conditions, observation, condition_hour, night):
     code, asset, condition = station_condition(conditions)
     source = f'Estimation du ciel à {condition_hour:%H:%M}'
@@ -122,6 +147,13 @@ def local_banner_sky(conditions, observation, condition_hour, night):
         if observed_code is not None:
             code, asset, condition = station_condition({'code': observed_code})
             condition = description or condition
+            if not night and code in (0, 1, 2, 3):
+                icon, label = day_sky_icon(code, description)
+                return icon, label, source
+    cloud = conditions.get('cloud', float('nan'))
+    if not night and (pd.isna(code) or code in (0, 1, 2, 3)) and pd.notna(cloud):
+        icon, label = day_sky_icon(*day_cloud_condition(cloud))
+        return icon, label, source
     if (not observation or observation[0] is None) and code in (0, 1, 2, 3) and veiled_sky(conditions):
         return veil_icon(night), 'Ciel voilé', source
     if night and code == 0 and condition == 'Ciel clair':
@@ -129,6 +161,8 @@ def local_banner_sky(conditions, observation, condition_hour, night):
     icon, _ = weather(code, night=night)
     if code == 2 and not night:
         asset = 'partiellement_nuageux'
+    elif condition == 'Très nuageux':
+        asset = 'tres_nuageux'
     elif code == 3 or (night and code in (0, 1, 2)) or (observation and observation[0] is not None):
         asset = None
     return weather_icon(icon, condition, asset), condition, source
@@ -218,9 +252,22 @@ def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representati
         weather_codes = weather_codes[~weather_codes.isin([45, 48])]
     codes = weather_codes.mode()
     code = codes.iloc[-1] if not codes.empty else float('nan')
+    if not night and not station_style and (pd.isna(code) or code in (0, 1, 2, 3)):
+        cloud = sample.get('cloud', pd.Series(dtype=float)).mean()
+        if pd.notna(cloud):
+            icon, _ = day_sky_icon(*day_cloud_condition(cloud))
+            return icon
     if pd.notna(code) and code in (0, 1, 2, 3):
         if veiled_sky(sample.mean(numeric_only=True)):
             return weather_icon(veil_icon(night), 'Ciel voilé')
+    if night and not station_style and (pd.isna(code) or code in (0, 1, 2, 3)):
+        cloud = sample.get('cloud', pd.Series(dtype=float)).mean()
+        if cloud >= 70:
+            label = 'Couvert' if cloud >= 90 else 'Très nuageux'
+            return weather_icon('☁️', label, 'tres_nuageux')
+        if cloud >= 40:
+            icon, label = weather(2, night=night)
+            return summary_icon(2, icon, label, night)
     if not night and (pd.isna(code) or code in (0, 1, 2, 3)):
         sunshine = sunshine_seconds(hours, lit_start, lit_end)
         daytime = (lit_end - lit_start).total_seconds()
