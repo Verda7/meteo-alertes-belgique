@@ -328,7 +328,7 @@ def render_day(week, now, latitude, longitude, observed_icon, frames):
     next_day = day + pd.DateOffset(days=1)
     wind = week.loc[(week.index >= day) & (week.index < next_day), 'wind']
     gusts = preceding_hour_values(week, day, next_day)['gust']
-    cards = [('Précipitations du jour', measure(daily_precipitation(week, day), ' mm', 1)),
+    cards = [('Précipitations', measure(daily_precipitation(week, day), ' mm', 1)),
              ('Vent moyen', measure(wind.mean(), ' km/h')),
              ('Rafales max.', measure(gusts.max(), ' km/h'))]
     st.markdown('<div class="day-cards">' + ''.join(
