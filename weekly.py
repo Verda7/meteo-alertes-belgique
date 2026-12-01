@@ -99,10 +99,17 @@ def whole_degrees(value):
     return f'{rounded} °C'
 
 
-def weather_icon(symbol, label, asset=None):
+def weather_icon(symbol, label, asset=None, *, with_sun=False):
     title = html.escape(label)
     if asset:
         symbol = f'<img src="data:image/png;base64,{station_icon(asset)}" alt="">'
+    if with_sun:
+        sun = station_icon('ciel_clair')
+        symbol = (
+            '<span class="weather-with-sun" aria-hidden="true">'
+            f'{symbol}<img class="sun-badge" src="data:image/png;base64,{sun}" alt=""></span>'
+        )
+        title += ' et éclaircies'
     return f'<span class="weather-icon" role="img" aria-label="{title}" title="{title}">{symbol}</span>'
 
 
@@ -163,8 +170,25 @@ def summary_icon(code, icon, label, night=False):
     return weather_icon(icon, label, asset)
 
 
+DAY_PERIOD_ICONS = {
+    3: ('tres_nuageux', 'Très nuageux'),
+    51: ('bruine', 'Bruine'),
+    53: ('bruine', 'Bruine'),
+    55: ('bruine', 'Bruine'),
+    61: ('pluie_faible', 'Pluie faible'),
+    63: ('pluie_moderee', 'Pluie modérée'),
+    65: ('pluie_forte', 'Pluie forte'),
+    80: ('pluie_faible', 'Averses faibles'),
+    81: ('pluie_moderee', 'Averses modérées'),
+    82: ('pluie_forte', 'Averses fortes'),
+    95: ('orage', 'Orage'),
+    96: ('orage', 'Orage avec grêle'),
+    99: ('orage', 'Orage avec grêle'),
+}
+
+
 def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representative=False, station_style=False):
-    fog_count = ((fog >= start) & (fog < end)).sum()
+    fog_count = 0 if fog is None else ((fog >= start) & (fog < end)).sum()
     if fog_count and (not representative or 2 * fog_count >= (end - start) / pd.Timedelta(hours=1)):
         return fog_icon()
     lit_start, lit_end = max(start, sunrise), min(end, sunset)
@@ -184,12 +208,7 @@ def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representati
         if veiled_sky(sample.mean(numeric_only=True)):
             return weather_icon(veil_icon(night), 'Ciel voilé')
     if not night and (pd.isna(code) or code in (0, 1, 2, 3)):
-        sun = hours['sun']
-        sunshine = 0.0
-        for valid_at, seconds in sun.dropna().items():
-            hour_start = valid_at - pd.Timedelta(hours=1)
-            overlap = max(0, (min(valid_at, lit_end) - max(hour_start, lit_start)).total_seconds())
-            sunshine += min(max(0, seconds), overlap)
+        sunshine = sunshine_seconds(hours, lit_start, lit_end)
         daytime = (lit_end - lit_start).total_seconds()
         if sunshine >= daytime * .7:
             code = 0
@@ -198,6 +217,9 @@ def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representati
     icon, label = weather(code, night=night)
     if station_style and code == 3:
         return weather_icon(icon, label, 'tres_nuageux')
+    if not station_style and code in DAY_PERIOD_ICONS:
+        asset, label = DAY_PERIOD_ICONS[code]
+        return weather_icon(icon, label, asset)
     return summary_icon(code, icon, label, night)
 
 
@@ -241,9 +263,10 @@ def day_periods(now):
     return periods[:4]
 
 
-def render_day(week, now, latitude, longitude, fog, observed_icon, frames):
+def render_day(week, now, latitude, longitude, observed_icon, frames):
     hour = pd.Timedelta(hours=1)
     current_hour = now.tz_convert('UTC').floor('h').tz_convert(now.tzinfo)
+    fog, fog_agreement = confirmed_fog_hours(frames, current_hour)
     cards = []
     for label, start, end in day_periods(now):
         sunrise, sunset = daylight_times(latitude, longitude, start)
@@ -266,7 +289,10 @@ def render_day(week, now, latitude, longitude, fog, observed_icon, frames):
 
         daytime_card = label in ('Matin', 'Après-midi')
         after_daylight = daytime_card and now >= sunset and start < sunset
-        if start <= now < end and observed_icon and (not daytime_card or sunrise <= now < sunset):
+        agreement_hours = fog_agreement[(fog_agreement >= start) & (fog_agreement < end)]
+        if agreement_hours.isin(agreement_hours + hour).any():
+            icon = fog_icon()
+        elif start <= now < end and observed_icon and (not daytime_card or sunrise <= now < sunset):
             icon = observed_icon
         else:
             icon_start = start if after_daylight else max(start, current_hour)
@@ -306,27 +332,22 @@ def fog_levels(frame):
     return levels.mask(levels.eq(0) & (values['code'].isin([45, 48]) | (visibility.isna() & proxy)), 1)
 
 
-def fog_hours(frames, start, *, confirmed_only=False):
+def confirmed_fog_hours(frames, start):
     votes = pd.DatetimeIndex([], tz=start.tz)
     persistent_hours = votes
     one_hour = pd.Timedelta(hours=1)
     for frame in frames:
         forecast = frame.loc[frame['time'].ge(start)]
-        if confirmed_only:
-            code = forecast['code'].isin([45, 48])
-            low_visibility = forecast['visibility'].lt(1000)
-            dry = forecast['rain'].le(0.1) & forecast['snow'].le(0.1)
-            fog = code | (low_visibility & dry)
-        else:
-            fog = fog_levels(forecast).gt(0)
+        code = forecast['code'].isin([45, 48])
+        low_visibility = forecast['visibility'].lt(1000)
+        dry = forecast['rain'].le(0.1) & forecast['snow'].le(0.1)
+        fog = code | (low_visibility & dry)
         signal = pd.DatetimeIndex(forecast.loc[fog, 'time']).unique()
-        if confirmed_only:
-            adjacent = signal.isin(signal + one_hour) | signal.isin(signal - one_hour)
-            persistent_hours = persistent_hours.union(signal[adjacent])
+        adjacent = signal.isin(signal + one_hour) | signal.isin(signal - one_hour)
+        persistent_hours = persistent_hours.union(signal[adjacent])
         votes = votes.append(signal)
-    if confirmed_only:
-        return persistent_hours.union(votes[votes.duplicated()].unique()).sort_values()
-    return votes.unique().sort_values()
+    agreement = votes[votes.duplicated()].unique().sort_values()
+    return persistent_hours.union(agreement).sort_values(), agreement
 
 
 def preceding_hour_values(hours, start, end):
@@ -334,25 +355,64 @@ def preceding_hour_values(hours, start, end):
     return hours.loc[(hours.index > start) & (hours.index <= end)]
 
 
+def sunshine_seconds(hours, start, end):
+    sunshine = 0.0
+    hour = pd.Timedelta(hours=1)
+    for valid_at, seconds in hours['sun'].dropna().items():
+        overlap = max(0, (min(valid_at, end) - max(valid_at - hour, start)).total_seconds())
+        sunshine += min(max(0, seconds), overlap)
+    return sunshine
+
+
 def summary_period_icon(hours, start, end, sunrise, sunset, fog):
     codes = hours.loc[(hours.index >= start) & (hours.index < end), 'code']
     amounts = preceding_hour_values(hours, start, end)
+    lit_start, lit_end = max(start, sunrise), min(end, sunset)
+    sunshine = sunshine_seconds(hours, lit_start, lit_end)
+    has_clear_spells = sunshine >= 45 * 60
     if codes.ge(95).any():
-        return weather_icon('⛈️', 'Orages', 'orage')
+        return weather_icon('⛈️', 'Orages', 'orage', with_sun=has_clear_spells)
     if codes.isin([56, 57, 66, 67]).any():
-        return weather_icon('🌧️', 'Précipitations verglaçantes')
+        return weather_icon('🌧️', 'Précipitations verglaçantes', with_sun=has_clear_spells)
     if codes.isin([71, 73, 75, 77, 85, 86]).any() or amounts.get('snow', pd.Series(dtype=float)).sum() >= 0.1:
-        return weather_icon('🌨️', 'Neige')
+        return weather_icon('🌨️', 'Neige', with_sun=has_clear_spells)
     rain = amounts['rain']
     if codes.isin([65, 82]).any() or rain.max() >= 4:
-        return weather_icon('🌧️', 'Pluie forte', 'pluie_forte')
+        return weather_icon('🌧️', 'Pluie forte', 'pluie_forte', with_sun=has_clear_spells)
     if codes.isin([63, 81]).any() or rain.max() >= 1:
+        if has_clear_spells:
+            return weather_icon('🌦️', 'Pluie modérée et éclaircies', 'eclaircies_pluie')
         return weather_icon('🌧️', 'Pluie modérée', 'pluie_moderee')
     if codes.isin([51, 53, 55]).any():
+        if has_clear_spells:
+            return weather_icon('🌦️', 'Bruine et éclaircies', 'eclaircies_pluie')
         return weather_icon('🌦️', 'Bruine', 'bruine')
     if codes.isin([61, 80]).any() or rain.sum(min_count=1) >= 0.05:
+        if has_clear_spells:
+            return weather_icon('🌦️', 'Pluie faible et éclaircies', 'eclaircies_pluie')
         return weather_icon('🌧️', 'Pluie faible', 'pluie_faible')
-    return period_summary_icon(hours, start, end, sunrise, sunset, fog, station_style=True)
+    agreement = fog[(fog >= lit_start) & (fog < lit_end)]
+    hour = pd.Timedelta(hours=1)
+    if agreement.isin(agreement + hour).any():
+        if has_clear_spells:
+            sun = station_icon('ciel_clair')
+            mist = station_icon('brouillard')
+            symbol = (
+                '<span class="fog-sun" aria-hidden="true">'
+                f'<img src="data:image/png;base64,{sun}" alt="">'
+                f'<img src="data:image/png;base64,{mist}" alt=""></span>'
+            )
+            return weather_icon(symbol, 'Brouillard et éclaircies')
+        fog_duration = sum((min(at + hour, lit_end) - at).total_seconds() for at in agreement)
+        half_daylight = (lit_end - lit_start).total_seconds() / 2
+        if fog_duration > half_daylight and sunshine < half_daylight:
+            return fog_icon()
+    if has_clear_spells:
+        if sunshine >= 0.7 * (lit_end - lit_start).total_seconds():
+            return weather_icon('☀️', 'Ensoleillé', 'ciel_clair')
+        return weather_icon('🌤️', 'Éclaircies', 'peu_nuageux')
+    return period_summary_icon(hours, start, end, sunrise, sunset, None,
+                               representative=True, station_style=True)
 
 
 def render_summary(week, days, latitude, longitude, fog):
@@ -372,11 +432,20 @@ def render_summary(week, days, latitude, longitude, fog):
                      for begin, end in periods]
             daily_intervals = preceding_hour_values(hours_with_end, day, next_day)
             precipitation = daily_intervals['rain']
+            daylight_start = max(periods[0][0], sunrise)
+            daylight_end = min(periods[-1][1], sunset)
+            daylight_sun = preceding_hour_values(
+                hours_with_end, daylight_start, pd.Timestamp(daylight_end).ceil('h')
+            )['sun']
+            sun_hours = (
+                sunshine_seconds(hours_with_end, daylight_start, daylight_end) / 3600
+                if daylight_sun.notna().all() else float('nan')
+            )
             weather = ' → '.join(icons)
             cells += [
                 weather,
                 f'{measure(hours.temp.min(), "°")} / {measure(hours.temp.max(), "°")}',
-                f'<span class="mobile-metric">Soleil</span>☀️ {measure(hours.sun.sum(min_count=len(hours)) / 3600, " h", 1)}',
+                f'<span class="mobile-metric">Soleil</span>☀️ {measure(sun_hours, " h", 1)}',
                 f'<span class="mobile-metric">Pluie</span>💧 {measure(precipitation.sum(min_count=len(hours)), " mm", 1)}',
                 f'<span class="mobile-metric">Rafales</span>💨 {measure(daily_intervals.gust.max(), " km/h")}',
             ]

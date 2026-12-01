@@ -11,7 +11,7 @@ import requests
 import streamlit as st
 from streamlit.components.v1 import iframe
 from streamlit_searchbox import st_searchbox
-from weekly import (ensemble, fog_hours, fog_levels, hero as render_forecast_hero,
+from weekly import (confirmed_fog_hours, ensemble, fog_levels, hero as render_forecast_hero,
                     render_charts, render_day, render_summary)
 from localities import DEFAULT_LOCALITY, search_localities
 from observations import (belgian_reports, charleroi_feel, closest_temperature,
@@ -97,6 +97,12 @@ CSS = '''
 .weather-icon{--icon-size:25px;width:var(--icon-size);height:var(--icon-size);font-size:var(--icon-size);
     display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;line-height:1}
 .weather-icon img{width:100%;height:100%;object-fit:contain}
+.fog-sun{position:relative;display:block;width:100%;height:100%}
+.fog-sun img{position:absolute;height:auto}
+.fog-sun img:first-child{width:62%;top:0;right:0}
+.fog-sun img:last-child{width:79%;bottom:0;left:0}
+.weather-with-sun{position:relative;display:block;width:100%;height:100%;line-height:1}
+.weather-with-sun img.sun-badge{position:absolute;width:52%;height:52%;top:-12%;right:-10%}
 .moon-cloud{position:relative;width:1em;height:1em;display:inline-block;line-height:1}
 .moon-cloud span{position:absolute}
 .moon-cloud span:first-child{font-size:.83em;top:0;left:0}
@@ -572,7 +578,7 @@ days = pd.date_range(first_day, periods=7, freq='D')
 week_index = pd.date_range(first_day, first_day + pd.DateOffset(days=7), freq='h')
 weekly_frames = [all_datasets[name] for name in WEEKLY_MODELS if name in all_datasets]
 week = ensemble(weekly_frames, week_index)
-forecast_fog = fog_hours(weekly_frames, start)
+_, forecast_fog = confirmed_fog_hours(weekly_frames, start)
 datasets = {}
 rain_datasets = {}
 for name in VIGILANCE_MODELS:
@@ -594,10 +600,8 @@ def render_live_day():
     current_time = pd.Timestamp.now(tz=TZ)
     with hero.container():
         observed_icon = render_live_hero(current_time)
-    current_hour = current_time.tz_convert('UTC').floor('h').tz_convert(TZ)
-    day_fog = fog_hours(weekly_frames, current_hour, confirmed_only=True)
     with day_content.container():
-        render_day(week, current_time, latitude, longitude, day_fog, observed_icon, weekly_frames)
+        render_day(week, current_time, latitude, longitude, observed_icon, weekly_frames)
 
 
 render_live_day()
