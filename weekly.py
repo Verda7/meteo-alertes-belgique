@@ -329,7 +329,8 @@ def render_day(week, now, latitude, longitude, observed_icon, frames):
         st.info('Données horaires indisponibles.')
         return
     row = week.loc[valid_at]
-    cards = [('Pluie', measure(row['rain'], ' mm', 1)), ('Vent', measure(row['wind'], ' km/h')),
+    cards = [('Précipitations du jour', measure(daily_precipitation(week, now.normalize()), ' mm', 1)),
+             ('Vent', measure(row['wind'], ' km/h')),
              ('Rafales', measure(row['gust'], ' km/h'))]
     st.markdown('<div class="day-cards">' + ''.join(
         f'<div class="day-card"><b>{label}</b><strong>{value}</strong></div>' for label, value in cards
@@ -367,6 +368,13 @@ def confirmed_fog_hours(frames, start):
 def preceding_hour_values(hours, start, end):
     # The hourly amount labelled 12 h fell between 11 h and 12 h.
     return hours.loc[(hours.index > start) & (hours.index <= end)]
+
+
+def daily_precipitation(hours, day):
+    next_day = day + pd.DateOffset(days=1)
+    expected_hours = int((next_day - day) / pd.Timedelta(hours=1))
+    amounts = preceding_hour_values(hours, day, next_day)['rain']
+    return amounts.sum(min_count=expected_hours)
 
 
 def sunshine_seconds(hours, start, end):
@@ -440,7 +448,6 @@ def render_summary(week, days, latitude, longitude, fog):
             icons = [summary_period_icon(hours_with_end, begin, end, sunrise, sunset, fog)
                      for begin, end in periods]
             daily_intervals = preceding_hour_values(hours_with_end, day, next_day)
-            precipitation = daily_intervals['rain']
             daylight_start = max(periods[0][0], sunrise)
             daylight_end = min(periods[-1][1], sunset)
             daylight_sun = preceding_hour_values(
@@ -455,7 +462,7 @@ def render_summary(week, days, latitude, longitude, fog):
                 weather,
                 f'{measure(hours.temp.min(), "°")} / {measure(hours.temp.max(), "°")}',
                 f'<span class="mobile-metric">Soleil</span>☀️ {measure(sun_hours, " h", 1)}',
-                f'<span class="mobile-metric">Pluie</span>💧 {measure(precipitation.sum(min_count=len(hours)), " mm", 1)}',
+                f'<span class="mobile-metric">Pluie</span>💧 {measure(daily_precipitation(hours_with_end, day), " mm", 1)}',
                 f'<span class="mobile-metric">Rafales</span>💨 {measure(daily_intervals.gust.max(), " km/h")}',
             ]
         st.markdown('<div class="forecast-day">' + ''.join(f'<div>{c}</div>' for c in cells) + '</div>',
