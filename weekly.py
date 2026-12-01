@@ -324,14 +324,13 @@ def render_day(week, now, latitude, longitude, observed_icon, frames):
             f'<div class="period-feel">Ressenti {whole_degrees(feel)}</div></div>'
         )
     st.markdown('<div class="day-periods">' + ''.join(cards) + '</div>', unsafe_allow_html=True)
-    valid_at = current_hour + hour
-    if valid_at not in week.index:
-        st.info('Données horaires indisponibles.')
-        return
-    row = week.loc[valid_at]
-    cards = [('Précipitations du jour', measure(daily_precipitation(week, now.normalize()), ' mm', 1)),
-             ('Vent', measure(row['wind'], ' km/h')),
-             ('Rafales', measure(row['gust'], ' km/h'))]
+    day = now.normalize()
+    next_day = day + pd.DateOffset(days=1)
+    wind = week.loc[(week.index >= day) & (week.index < next_day), 'wind']
+    gusts = preceding_hour_values(week, day, next_day)['gust']
+    cards = [('Précipitations du jour', measure(daily_precipitation(week, day), ' mm', 1)),
+             ('Vent moyen', measure(wind.mean(), ' km/h')),
+             ('Rafales max.', measure(gusts.max(), ' km/h'))]
     st.markdown('<div class="day-cards">' + ''.join(
         f'<div class="day-card"><b>{label}</b><strong>{value}</strong></div>' for label, value in cards
     ) + '</div>', unsafe_allow_html=True)
