@@ -235,13 +235,13 @@ DAY_PERIOD_ICONS = {
 }
 
 
-def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representative=False, station_style=False):
+def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representative=False, station_style=False, full_period=False):
     fog_count = 0 if fog is None else ((fog >= start) & (fog < end)).sum()
     if fog_count and (not representative or 2 * fog_count >= (end - start) / pd.Timedelta(hours=1)):
         return fog_icon()
     lit_start, lit_end = max(start, sunrise), min(end, sunset)
     night = lit_start >= lit_end
-    if night:
+    if night or full_period:
         sample = hours.loc[(hours.index >= start) & (hours.index < end)]
     else:
         # The weather code describes the hour at its timestamp. Sunshine duration
@@ -350,9 +350,15 @@ def render_day(week, now, latitude, longitude, observed_icon, frames):
 
         daytime_card = label in ('Matin', 'Après-midi')
         after_daylight = daytime_card and now >= sunset and start < sunset
-        agreement_hours = fog_agreement[(fog_agreement >= start) & (fog_agreement < end)]
+        period_fog, period_agreement = fog, fog_agreement
+        if label == 'Après-midi' and start < current_hour:
+            period_fog, period_agreement = confirmed_fog_hours(frames, start)
+        agreement_hours = period_agreement[(period_agreement >= start) & (period_agreement < end)]
         if agreement_hours.isin(agreement_hours + hour).any():
             icon = fog_icon()
+        elif label == 'Après-midi':
+            icon = period_summary_icon(week, start, end, sunrise, sunset, period_fog,
+                                       representative=True, full_period=True)
         elif start <= now < end and observed_icon and (not daytime_card or sunrise <= now < sunset):
             icon = observed_icon
         else:
