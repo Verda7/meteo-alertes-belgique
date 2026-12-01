@@ -191,10 +191,59 @@ CSS = '''
     font-size: 16px;
     line-height: 1.58;
 }
+
+.st-key-day_view_controls [data-testid="stHorizontalBlock"] {flex-wrap: nowrap}
+.st-key-day_view_controls [data-testid="stColumn"] {min-width: 0; flex-shrink: 1}
+.st-key-day_view_controls [data-testid="stColumn"]:last-child {flex: 0 0 max-content}
+.st-key-day_view_controls button {white-space: nowrap}
+@media (max-width: 520px) {
+    .st-key-day_view_controls [data-testid="stHorizontalBlock"] {gap: .5rem}
+    .st-key-day_view_controls [data-testid="stColumn"]:first-child {flex: 1 1 0; width: auto}
+    .st-key-day_view_controls [data-testid="stColumn"]:last-child {width: auto}
+    .st-key-day_view_controls button {padding-inline: .5rem}
+}
 </style>
 '''
+LIGHT_THEME_CSS = '''
+<style>
+[data-testid="stAppViewContainer"] {
+    background-color: #f5f8fc;
+    color: #17283e;
+    color-scheme: light;
+}
+[data-testid="stAppViewContainer"] :is([data-testid="stMarkdownContainer"], [data-testid="stCaptionContainer"],
+    [data-testid="stWidgetLabel"], [data-testid="stHeading"], [data-testid="stAlertContentSuccess"],
+    [data-testid="stAlertContentInfo"], [data-testid="stAlertContentWarning"], [data-testid="stAlertContentError"]) {
+    color: inherit;
+}
+[data-testid="stAppViewContainer"] [data-baseweb="tab"] {color: #17283e}
+[data-testid="stAppViewContainer"] [data-baseweb="tab"][aria-selected="true"] {color: #a32d43}
+[data-testid="stAppViewContainer"] [data-baseweb="tab-list"] {background-color: #f5f8fc}
+[data-testid="stAppViewContainer"] :is(.stButton button, .stLinkButton a, [data-testid="stSegmentedControl"] button,
+    [data-baseweb="select"] > div) {
+    background: #fff;
+    color: #17283e;
+    border-color: #acbcd0;
+}
+[data-testid="stAppViewContainer"] [data-testid="stSegmentedControl"] button[aria-checked="true"],
+[data-testid="stAppViewContainer"] [data-testid="stSegmentedControl"] button[aria-pressed="true"] {
+    background: #dceafe;
+    color: #173a68;
+    border-color: #4774aa;
+}
+.pill-none{color:#17624b}.pill-low{color:#184e7c}.pill-mid{color:#735211}
+.pill-high{color:#8e391b}.pill-extreme{color:#992e48}
+</style>
+'''
+
 st.set_page_config(page_title='Météo Alertes | Belgique',page_icon='⚠️',layout='wide')
-st.markdown(CSS,unsafe_allow_html=True)
+if 'light_background' not in st.session_state:
+    st.session_state.light_background = False
+st.markdown(CSS + (LIGHT_THEME_CSS if st.session_state.light_background else ''), unsafe_allow_html=True)
+
+
+def toggle_background():
+    st.session_state.light_background = not st.session_state.light_background
 
 
 def make_public_bulletin(alerts, start, end, locality_label):
@@ -479,8 +528,18 @@ with day_controls:
         default_options=[('Frasnes-lez-Gosselies · Hainaut', DEFAULT_LOCALITY)],
         key='locality_autocomplete',
     ) or DEFAULT_LOCALITY
-    horizon = st.segmented_control('Période de vigilance et des avertissements', ['24 heures', '48 heures'],
-                                   default='24 heures', key='horizon')
+    with st.container(key='day_view_controls'):
+        horizon_column, background_column = st.columns([3, 1], vertical_alignment='bottom')
+        with horizon_column:
+            horizon = st.segmented_control(
+                'Période de vigilance et des avertissements', ['24 heures', '48 heures'], default='24 heures', key='horizon',
+                format_func=lambda value: value.replace('heures', 'h'),
+            )
+        with background_column:
+            st.button(
+                'Fond sombre' if st.session_state.light_background else 'Fond clair',
+                key='background_toggle', on_click=toggle_background,
+            )
 latitude, longitude = locality.latitude, locality.longitude
 
 now = pd.Timestamp.now(tz=TZ)
