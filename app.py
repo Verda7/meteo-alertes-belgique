@@ -279,6 +279,45 @@ LIGHT_THEME_CSS = '''
 }
 .pill-none{color:#17624b}.pill-low{color:#184e7c}.pill-mid{color:#735211}
 .pill-high{color:#8e391b}.pill-extreme{color:#992e48}
+
+/* Streamlit's segmented control can render as a button group. */
+.st-key-day_view_controls .st-key-horizon :is(button, [role="radio"], [role="checkbox"]),
+.st-key-day_view_controls :is([data-testid="stButtonGroup"], [data-testid="stSegmentedControl"])
+    :is(button, [role="radio"], [role="checkbox"]) {
+    color: #17283e !important;
+    background: #fff !important;
+    border-color: #8398b0 !important;
+}
+.st-key-day_view_controls :is(.st-key-horizon, [data-testid="stButtonGroup"], [data-testid="stSegmentedControl"])
+    :is(button, [role="radio"], [role="checkbox"]) :is(p, span) {
+    color: inherit !important;
+}
+.st-key-day_view_controls :is(.st-key-horizon, [data-testid="stButtonGroup"], [data-testid="stSegmentedControl"])
+    :is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"],
+        [data-testid="stBaseButton-pillsActive"], [data-testid="stBaseButton-segmented_controlActive"]) {
+    color: #173a68 !important;
+    background: #dceafe !important;
+    border-color: #4774aa !important;
+}
+.st-key-day_view_controls :is(.st-key-horizon, [data-testid="stButtonGroup"], [data-testid="stSegmentedControl"])
+    :is(button, [role="radio"], [role="checkbox"]):focus-visible {
+    outline: 2px solid #174e90;
+    outline-offset: -2px;
+}
+[data-testid="stMain"] :is([data-testid="stAlertContentWarning"], [data-testid="stAlertContentError"]) {
+    color: var(--alert-text, #60430b) !important;
+    background-color: var(--alert-background, #fff0cd);
+}
+[data-testid="stMain"] [data-testid="stAlert"] :is(
+    [data-baseweb="notification"], [data-testid="stAlertContainer"], [role="alert"]
+) {
+    color: var(--alert-text) !important;
+    background-color: var(--alert-background) !important;
+}
+[data-testid="stMain"] [data-testid="stAlert"] :is(p, strong, b, span, svg, a) {
+    color: var(--alert-text) !important;
+    opacity: 1;
+}
 </style>
 '''
 
