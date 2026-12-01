@@ -207,29 +207,75 @@ CSS = '''
 LIGHT_THEME_CSS = '''
 <style>
 [data-testid="stAppViewContainer"] {
-    background-color: #f5f8fc;
+    background: #f5f8fc;
     color: #17283e;
     color-scheme: light;
 }
-[data-testid="stAppViewContainer"] :is([data-testid="stMarkdownContainer"], [data-testid="stCaptionContainer"],
-    [data-testid="stWidgetLabel"], [data-testid="stHeading"], [data-testid="stAlertContentSuccess"],
-    [data-testid="stAlertContentInfo"], [data-testid="stAlertContentWarning"], [data-testid="stAlertContentError"]) {
+[data-testid="stMain"] :is([data-testid="stMarkdownContainer"], [data-testid="stHeading"],
+    [data-testid="stWidgetLabel"], [data-testid="stSpinner"], [data-testid="stSlider"],
+    [data-testid="stMetricLabel"], [data-testid="stMetricValue"]) {
+    color: #17283e;
+}
+[data-testid="stMain"] :is([data-testid="stMarkdownContainer"], [data-testid="stHeading"],
+    [data-testid="stWidgetLabel"], [data-testid="stSpinner"]) > :is(p, h1, h2, h3, h4, ol, ul, blockquote) {
     color: inherit;
 }
-[data-testid="stAppViewContainer"] [data-baseweb="tab"] {color: #17283e}
-[data-testid="stAppViewContainer"] [data-baseweb="tab"][aria-selected="true"] {color: #a32d43}
-[data-testid="stAppViewContainer"] [data-baseweb="tab-list"] {background-color: #f5f8fc}
-[data-testid="stAppViewContainer"] :is(.stButton button, .stLinkButton a, [data-testid="stSegmentedControl"] button,
-    [data-baseweb="select"] > div) {
+[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {
+    color: #46576c;
+    opacity: 1;
+}
+[data-testid="stMain"] :is([data-testid="stMarkdownContainer"], [data-testid="stCaptionContainer"]) a {
+    color: #174e90;
+    text-decoration: underline;
+}
+[data-testid="stMain"] [data-baseweb="tab"] {color: #17283e}
+[data-testid="stMain"] [data-baseweb="tab"] p {color: inherit}
+[data-testid="stMain"] [data-baseweb="tab"][aria-selected="true"] {color: #a32d43}
+[data-testid="stMain"] [data-baseweb="tab-list"] {background: #f5f8fc}
+[data-testid="stMain"] :is(.stButton button, .stDownloadButton button, .stLinkButton a,
+    [data-testid="stSegmentedControl"] button, [data-baseweb="select"] > div) {
     background: #fff;
     color: #17283e;
-    border-color: #acbcd0;
+    border-color: #8398b0;
 }
-[data-testid="stAppViewContainer"] [data-testid="stSegmentedControl"] button[aria-checked="true"],
-[data-testid="stAppViewContainer"] [data-testid="stSegmentedControl"] button[aria-pressed="true"] {
+[data-testid="stMain"] :is(.stButton button, .stDownloadButton button, .stLinkButton a,
+    [data-testid="stSegmentedControl"] button, [data-baseweb="select"]) :is(p, svg, input) {
+    color: inherit;
+}
+[data-testid="stMain"] [data-testid="stSegmentedControl"] button:is([aria-checked="true"], [aria-pressed="true"]) {
     background: #dceafe;
     color: #173a68;
     border-color: #4774aa;
+}
+[data-testid="stMain"] :is(.stButton button, .stDownloadButton button, .stLinkButton a,
+    [data-testid="stSegmentedControl"] button):hover {
+    color: #173a68;
+    border-color: #4774aa;
+    background: #e6effc;
+}
+[data-testid="stMain"] [data-testid="stSlider"] [role="slider"] {
+    color: #17283e;
+}
+[data-testid="stAlert"] {--alert-text: #173f68; --alert-background: #dfedfb}
+[data-testid="stAlert"]:has([data-testid="stAlertContentSuccess"]) {
+    --alert-text: #16533c; --alert-background: #dff3e8;
+}
+[data-testid="stAlert"]:has([data-testid="stAlertContentWarning"]) {
+    --alert-text: #60430b; --alert-background: #fff0cd;
+}
+[data-testid="stAlert"]:has([data-testid="stAlertContentError"]) {
+    --alert-text: #862439; --alert-background: #fbe4e9;
+}
+[data-testid="stAlert"] [data-baseweb="notification"] {
+    color: var(--alert-text);
+    background-color: var(--alert-background);
+}
+[data-testid="stMain"] [data-testid="stAlert"] :is([data-testid="stMarkdownContainer"], p, svg) {
+    color: var(--alert-text);
+}
+[data-testid="stMain"] .risk, [data-testid="stMain"] .mini {
+    background: #fff;
+    border-color: #b6c4d5;
 }
 .pill-none{color:#17624b}.pill-low{color:#184e7c}.pill-mid{color:#735211}
 .pill-high{color:#8e391b}.pill-extreme{color:#992e48}
