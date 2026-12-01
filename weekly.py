@@ -169,9 +169,12 @@ def fog_with_sun_icon():
     sun = station_icon('ciel_clair')
     fog = station_icon('brouillard')
     symbol = (
-        '<span class="fog-sun" aria-hidden="true">'
-        f'<img src="data:image/png;base64,{sun}" alt="">'
-        f'<img src="data:image/png;base64,{fog}" alt=""></span>'
+        '<span aria-hidden="true" style="position:relative;display:inline-block;width:100%;height:100%">'
+        f'<img src="data:image/png;base64,{sun}" alt="" '
+        'style="position:absolute;width:60%;height:60%;top:6%;left:0">'
+        f'<img src="data:image/png;base64,{fog}" alt="" '
+        'style="position:absolute;width:78%;height:auto;bottom:0;right:0">'
+        '</span>'
     )
     return weather_icon(symbol, 'Brouillard et éclaircies')
 
