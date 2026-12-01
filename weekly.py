@@ -575,4 +575,11 @@ def render_charts(week, days):
             # Leave the highest grid line inside the plot instead of at its edge.
             fig.update_yaxes(tickmode='linear', tick0=0, dtick=step, showgrid=True,
                              range=[0, upper + 0.12 * step], automargin=True)
-        st.plotly_chart(fig, use_container_width=True, key=f'chart_{traces[0][0]}')
+        light_mode = st.session_state.get('light_background', False)
+        if light_mode:
+            fig.update_layout(paper_bgcolor='#111827', plot_bgcolor='#111827',
+                              font_color='#f1f5f9', legend_font_color='#f1f5f9')
+            fig.update_xaxes(color='#e2e8f0', gridcolor='#43516a')
+            fig.update_yaxes(color='#e2e8f0', gridcolor='#43516a')
+        st.plotly_chart(fig, use_container_width=True, key=f'chart_{traces[0][0]}',
+                        theme=None if light_mode else 'streamlit')
