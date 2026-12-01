@@ -417,6 +417,8 @@ def summary_period_icon(hours, start, end, sunrise, sunset, fog):
         daylight_duration = (lit_end - lit_start).total_seconds()
         if not has_clouds and sunshine >= 0.9 * daylight_duration:
             return weather_icon('☀️', 'Ensoleillé', 'ciel_clair')
+        if sunshine < 0.5 * daylight_duration:
+            return weather_icon('⛅', 'Nuageux avec éclaircies', 'partiellement_nuageux')
         return weather_icon('🌤️', 'Éclaircies', 'peu_nuageux')
     return period_summary_icon(hours, start, end, sunrise, sunset, None,
                                representative=True, station_style=True)
