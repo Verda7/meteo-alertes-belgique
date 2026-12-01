@@ -97,6 +97,12 @@ CSS = '''
 .weather-icon{--icon-size:25px;width:var(--icon-size);height:var(--icon-size);font-size:var(--icon-size);
     display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;line-height:1}
 .weather-icon img{width:100%;height:100%;object-fit:contain}
+.fog-sun{position:relative;display:block;width:100%;height:100%}
+.fog-sun img{position:absolute;height:auto}
+.fog-sun img:first-child{width:84%;top:-5%;left:8%}
+.fog-sun img:last-child{width:100%;height:38%;bottom:-2%;left:0;object-fit:fill}
+.weather-with-sun{position:relative;display:block;width:100%;height:100%;line-height:1}
+.weather-with-sun img.sun-badge{position:absolute;width:52%;height:52%;top:-12%;right:-10%}
 .moon-cloud{position:relative;width:1em;height:1em;display:inline-block;line-height:1}
 .moon-cloud span{position:absolute}
 .moon-cloud span:first-child{font-size:.83em;top:0;left:0}
@@ -518,6 +524,13 @@ def render_live_hero(current_time):
         if observation and observation[0] is not None and observation[0] > 3:
             return observation
         satellite = satellite_sky(latitude, longitude, current_time)
+        if satellite and satellite[0] == 0:
+            cloud = conditions.get('cloud', float('nan'))
+            model_clouds = cloud >= 40 or (pd.isna(cloud) and conditions.get('code') in (2, 3))
+            observed_clouds = observation and observation[0] in (2, 3)
+            if model_clouds or observed_clouds:
+                source = 'Satellite et observation voisine' if observed_clouds else 'Satellite et modèles locaux'
+                return 2, 'Partiellement nuageux', source
         return satellite or use_nearby_sky(observation, conditions)
 
     reves_observation = None
