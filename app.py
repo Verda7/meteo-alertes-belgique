@@ -848,14 +848,30 @@ with radar_tab:
     iframe(RADAR_URL, height=600, scrolling=True)
 
 with vigilance_tab:
+    st.markdown(
+        '<div style="border:1px solid rgba(128,128,128,.45);border-radius:6px;padding:10px 12px;margin-bottom:12px;font-size:13px;line-height:1.5;color:inherit;">'
+        '<strong>Lecture des prévisions</strong><br>'
+        'Les valeurs présentées reposent sur une approche prudente, tenant compte des extrêmes prévus par les modèles disponibles sur la période sélectionnée.'
+        '<ul style="margin:6px 0;padding-left:18px;font-size:inherit;">'
+        '<li><strong>Température minimale :</strong> la plus basse prévue par les modèles.</li>'
+        '<li><strong>Température maximale :</strong> la plus élevée prévue par les modèles.</li>'
+        '<li><strong>Rafales maximales :</strong> la valeur la plus élevée prévue par les modèles.</li>'
+        '<li><strong>Précipitations :</strong> le cumul le plus élevé prévu par les modèles.</li>'
+        '<li><strong>Neige :</strong> le cumul maximal prévu, à titre indicatif.</li></ul>'
+        'Ces valeurs ne sont pas des moyennes. Pour les cumuls, seuls les modèles couvrant toute la période sont retenus.</div>',
+        unsafe_allow_html=True,
+    )
     st.markdown('<div class="section">Vue d’ensemble</div>',unsafe_allow_html=True)
     min_temp,n_temp=choose_aggregate(datasets,'temp','min',mode,hours)
+    max_temp,n_max_temp=choose_aggregate(datasets,'temp','max',mode,hours)
     gust,n_gust=choose_aggregate(datasets,'gust','max',mode,hours)
     rain,n_rain=choose_aggregate(datasets,'rain','sum',mode,hours)
     max_snow,n_snow=choose_aggregate(datasets,'snow','sum',mode,hours)
     c1,c2=st.columns(2)
     with c1:mini('🌡️ Minimum (modèles actifs)',f'{min_temp:.1f} °C' if min_temp is not None else '—',f'{n_temp} modèle(s) · {mode.lower()}')
-    with c2:mini('💨 Rafales maximales',f'{gust:.0f} km/h' if gust is not None else '—',f'{n_gust} modèle(s)')
+    with c2:mini('🌡️ Maximum (modèles actifs)',f'{max_temp:.1f} °C' if max_temp is not None else '—',f'{n_max_temp} modèle(s) · {mode.lower()}')
+    c5,c6=st.columns(2)
+    with c5:mini('💨 Rafales maximales',f'{gust:.0f} km/h' if gust is not None else '—',f'{n_gust} modèle(s)')
     c3,c4=st.columns(2)
     with c3:mini('🌧️ Cumul de précipitations',f'{rain:.1f} mm' if rain is not None else '—',f'{n_rain} modèle(s)')
     with c4:mini('🌨️ Cumul neige (indicatif)',f'{max_snow:.1f} cm' if max_snow is not None else '—',f'{n_snow} modèle(s)')
