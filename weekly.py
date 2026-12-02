@@ -526,7 +526,7 @@ def render_charts(week, days):
     x = week.index.tz_localize(None)
     specs = [
         ('Température et ressenti', '°C', [('temp', 'Température', '#40c9ff'), ('feel', 'Ressenti', '#ffc55a')], False),
-        ('Durée de soleil estimée', 'min/h', [('sun', 'Soleil', '#ffdf3f')], True),
+        ('Durée de soleil estimée', 'min/h', [('sun', 'Soleil', '#ffee28')], True),
         ('Pluie prévue', 'mm/h', [('liquid', 'Pluie', '#40c9ff')], True),
         ('Vent et rafales', 'km/h', [('wind', 'Vent', '#70e0ed'), ('gust', 'Rafales', '#4c9dff')], False),
     ]
