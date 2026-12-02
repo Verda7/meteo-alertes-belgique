@@ -154,6 +154,10 @@ def local_banner_sky(conditions, observation, condition_hour, night):
     if not night and (pd.isna(code) or code in (0, 1, 2, 3)) and pd.notna(cloud):
         icon, label = day_sky_icon(*day_cloud_condition(cloud))
         return icon, label, source
+    if (night and (not observation or observation[0] is None) and pd.notna(cloud)
+            and (pd.isna(code) or code in (0, 1, 2, 3))
+            and day_cloud_condition(cloud)[1] == 'Couvert'):
+        return weather_icon('☁️', 'Couvert'), 'Couvert', source
     if (not observation or observation[0] is None) and code in (0, 1, 2, 3) and veiled_sky(conditions):
         return veil_icon(night), 'Ciel voilé', source
     if night and code == 0 and condition == 'Ciel clair':
@@ -257,14 +261,17 @@ def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representati
         if pd.notna(cloud):
             icon, _ = day_sky_icon(*day_cloud_condition(cloud))
             return icon
+    if night and not station_style and (pd.isna(code) or code in (0, 1, 2, 3)):
+        cloud = sample.get('cloud', pd.Series(dtype=float)).mean()
+        if pd.notna(cloud) and day_cloud_condition(cloud)[1] == 'Couvert':
+            return weather_icon('☁️', 'Couvert')
     if pd.notna(code) and code in (0, 1, 2, 3):
         if veiled_sky(sample.mean(numeric_only=True)):
             return weather_icon(veil_icon(night), 'Ciel voilé')
     if night and not station_style and (pd.isna(code) or code in (0, 1, 2, 3)):
         cloud = sample.get('cloud', pd.Series(dtype=float)).mean()
         if cloud >= 70:
-            label = 'Couvert' if cloud >= 90 else 'Très nuageux'
-            return weather_icon('☁️', label, 'tres_nuageux')
+            return weather_icon('☁️', 'Très nuageux', 'tres_nuageux')
         if cloud >= 40:
             icon, label = weather(2, night=night)
             return summary_icon(2, icon, label, night)
@@ -351,12 +358,13 @@ def render_day(week, now, latitude, longitude, observed_icon, frames):
         daytime_card = label in ('Matin', 'Après-midi')
         after_daylight = daytime_card and now >= sunset and start < sunset
         period_fog, period_agreement = fog, fog_agreement
-        if label == 'Après-midi' and start < current_hour:
+        full_period_icon = label in ('Après-midi', 'Soirée')
+        if full_period_icon and start < current_hour:
             period_fog, period_agreement = confirmed_fog_hours(frames, start)
         agreement_hours = period_agreement[(period_agreement >= start) & (period_agreement < end)]
         if agreement_hours.isin(agreement_hours + hour).any():
             icon = fog_icon()
-        elif label == 'Après-midi':
+        elif full_period_icon:
             icon = period_summary_icon(week, start, end, sunrise, sunset, period_fog,
                                        representative=True, full_period=True)
         elif start <= now < end and observed_icon and (not daytime_card or sunrise <= now < sunset):
