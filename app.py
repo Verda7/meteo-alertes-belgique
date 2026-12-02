@@ -825,12 +825,15 @@ with forecast_tab:
     except (OSError, UnicodeError):
         forecast_text = ''
     if forecast_text:
-        escaped_forecast = html.escape(forecast_text).replace('\n', '&#10;')
-        st.markdown(
-            '<div style="white-space: pre-wrap; overflow-wrap: anywhere;">'
-            f'{escaped_forecast}</div>',
-            unsafe_allow_html=True,
-        )
+        if forecast_text.startswith('<div class="public-weather-bulletin">'):
+            st.markdown(forecast_text, unsafe_allow_html=True)
+        else:
+            escaped_forecast = html.escape(forecast_text).replace('\n', '&#10;')
+            st.markdown(
+                '<div style="white-space: pre-wrap; overflow-wrap: anywhere;">'
+                f'{escaped_forecast}</div>',
+                unsafe_allow_html=True,
+            )
     else:
         st.info('Aucun bulletin publié pour le moment.')
 
