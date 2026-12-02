@@ -526,7 +526,7 @@ def render_charts(week, days):
     x = week.index.tz_localize(None)
     specs = [
         ('Température et ressenti', '°C', [('temp', 'Température', '#40c9ff'), ('feel', 'Ressenti', '#ffc55a')], False),
-        ('Durée de soleil estimée', 'min/h', [('sun', 'Soleil', '#ffc55a')], True),
+        ('Durée de soleil estimée', 'min/h', [('sun', 'Soleil', '#ffdf3f')], True),
         ('Pluie prévue', 'mm/h', [('liquid', 'Pluie', '#40c9ff')], True),
         ('Vent et rafales', 'km/h', [('wind', 'Vent', '#70e0ed'), ('gust', 'Rafales', '#4c9dff')], False),
     ]
@@ -577,7 +577,7 @@ def render_charts(week, days):
                              range=[0, upper + 0.12 * step], automargin=True)
         light_mode = st.session_state.get('light_background', False)
         if light_mode:
-            fig.update_layout(paper_bgcolor='#111827', plot_bgcolor='#111827',
+            fig.update_layout(paper_bgcolor='#000000', plot_bgcolor='#000000',
                               font_color='#f1f5f9', legend_font_color='#f1f5f9')
             fig.update_xaxes(color='#e2e8f0', gridcolor='#43516a')
             fig.update_yaxes(color='#e2e8f0', gridcolor='#43516a')
