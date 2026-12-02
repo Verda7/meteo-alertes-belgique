@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import math
 from datetime import timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo
 import pandas as pd
 import requests
@@ -598,8 +599,11 @@ def locality_suggestions(query):
 
 
 hero = st.empty()
-day_tab, summary_tab, graphs_tab, live_tab, radar_tab, public_tab, vigilance_tab, irm_tab = st.tabs(
-    ['🏠 Jour', '🗓️ Résumé 7j', '📈 Graphiques',
+(
+    day_tab, forecast_tab, summary_tab, graphs_tab, live_tab, radar_tab,
+    public_tab, vigilance_tab, irm_tab,
+) = st.tabs(
+    ['🏠 Jour', 'Prévisions', '🗓️ Résumé 7j', '📈 Graphiques',
      'En direct', 'Radar pluie', 'Avertissements', 'Vigilance locale', 'Alertes IRM']
 )
 
@@ -810,6 +814,21 @@ def render_live_media():
 
 with live_tab:
     render_live_media()
+
+with forecast_tab:
+    try:
+        forecast_text = Path(__file__).with_name('previsions.txt').read_text(encoding='utf-8-sig').strip()
+    except (OSError, UnicodeError):
+        forecast_text = ''
+    if forecast_text:
+        escaped_forecast = html.escape(forecast_text).replace('\n', '&#10;')
+        st.markdown(
+            '<div style="white-space: pre-wrap; overflow-wrap: anywhere;">'
+            f'{escaped_forecast}</div>',
+            unsafe_allow_html=True,
+        )
+    else:
+        st.info('Aucun bulletin publié pour le moment.')
 
 with summary_tab:
     render_summary(week, days, latitude, longitude, forecast_fog)
