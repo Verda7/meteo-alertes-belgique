@@ -1,4 +1,4 @@
-Voici les prévisions pour ce mercredi 2 décembre ainsi que la tendance jusqu’à samedi inclus.
+<div style="border:2px solid currentColor; padding:8px; width:fit-content; font-size:22px; font-weight:bold;">Mercredi 2 décembre</div> les prévisions pour ce mercredi 2 décembre ainsi que la tendance jusqu’à samedi inclus.
 
 ⸻
 
