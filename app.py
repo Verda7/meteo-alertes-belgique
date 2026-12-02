@@ -850,7 +850,7 @@ with radar_tab:
 with vigilance_tab:
     st.markdown(
         '<div style="border:1px solid rgba(128,128,128,.45);border-radius:6px;padding:10px 12px;margin-bottom:12px;font-size:13px;line-height:1.5;color:inherit;">'
-        '<div style="font-size:16px;font-weight:bold;text-decoration:underline;margin-bottom:4px;">Lecture des prévisions</div>'
+        '<div style="font-size:15px;font-weight:bold;text-decoration:underline;margin-bottom:4px;">Lecture des prévisions</div>'
         'Les valeurs présentées reposent sur une approche prudente, tenant compte des extrêmes prévus par les modèles disponibles sur la période sélectionnée.'
         '<ul style="margin:6px 0;padding-left:18px;font-size:inherit;">'
         '<li><strong>Température minimale :</strong> la plus basse prévue par les modèles.</li>'
