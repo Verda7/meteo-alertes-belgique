@@ -331,12 +331,12 @@ def day_periods(now):
     return periods[:4]
 
 
-def render_day(week, now, latitude, longitude, observed_icon, frames):
+def render_day(week, now, latitude, longitude, frames):
     hour = pd.Timedelta(hours=1)
-    current_hour = now.tz_convert('UTC').floor('h').tz_convert(now.tzinfo)
-    fog, fog_agreement = confirmed_fog_hours(frames, current_hour)
+    periods = day_periods(now)
+    fog, fog_agreement = confirmed_fog_hours(frames, periods[0][1])
     cards = []
-    for label, start, end in day_periods(now):
+    for label, start, end in periods:
         sunrise, sunset = daylight_times(latitude, longitude, start)
         if label == 'Matin':
             caption = 'Min. à l’aube'
@@ -355,25 +355,12 @@ def render_day(week, now, latitude, longitude, observed_icon, frames):
             caption = 'Max. de l’après-midi' if afternoon else 'Min. de la nuit'
             temperature, feel = period_temperature(week, start, end, 'max' if afternoon else 'min')
 
-        daytime_card = label in ('Matin', 'Après-midi')
-        after_daylight = daytime_card and now >= sunset and start < sunset
-        period_fog, period_agreement = fog, fog_agreement
-        full_period_icon = label in ('Après-midi', 'Soirée')
-        if full_period_icon and start < current_hour:
-            period_fog, period_agreement = confirmed_fog_hours(frames, start)
-        agreement_hours = period_agreement[(period_agreement >= start) & (period_agreement < end)]
+        agreement_hours = fog_agreement[(fog_agreement >= start) & (fog_agreement < end)]
         if agreement_hours.isin(agreement_hours + hour).any():
             icon = fog_icon()
-        elif full_period_icon:
-            icon = period_summary_icon(week, start, end, sunrise, sunset, period_fog,
-                                       representative=True, full_period=True)
-        elif start <= now < end and observed_icon and (not daytime_card or sunrise <= now < sunset):
-            icon = observed_icon
         else:
-            icon_start = start if after_daylight else max(start, current_hour)
-            icon_end = min(end, sunset) if after_daylight else end
-            icon = period_summary_icon(week, icon_start, icon_end, sunrise, sunset, fog,
-                                       representative=True)
+            icon = period_summary_icon(week, start, end, sunrise, sunset, fog,
+                                       representative=True, full_period=True)
         if label == 'Nuit':
             previous_evening = start - pd.DateOffset(days=1)
             date_label = f'<span class="period-date">{previous_evening:%d/%m} → {start:%d/%m}</span>'

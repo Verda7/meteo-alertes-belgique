@@ -738,13 +738,9 @@ def render_live_hero(current_time):
         heading = f'Estimation locale · {current_hour:%d/%m à %H:%M}'
         values = ensemble([all_datasets[name] for name in OPENING_MODELS if name in all_datasets],
                           hour_index).iloc[0]
-    icon = render_forecast_hero(st, locality.name, heading, values, conditions, observation, sky_hour,
+    render_forecast_hero(st, locality.name, heading, values, conditions, observation, sky_hour,
                          reves_sky=reves_sky, night=not sunrise <= current_time < sunset,
                          background=sky_background(current_time, sunrise, sunset))
-
-    sky_observation = reves_observation if is_reves_area else observation
-    return icon if sky_observation and sky_observation[0] is not None else None
-
 
 first_day = now.normalize()
 days = pd.date_range(first_day, periods=7, freq='D')
@@ -772,9 +768,9 @@ max_level = max(peaks.values(), default=0)
 def render_live_day():
     current_time = pd.Timestamp.now(tz=TZ)
     with hero.container():
-        observed_icon = render_live_hero(current_time)
+        render_live_hero(current_time)
     with day_content.container():
-        render_day(week, current_time, latitude, longitude, observed_icon, weekly_frames)
+        render_day(week, current_time, latitude, longitude, weekly_frames)
 
 
 render_live_day()
