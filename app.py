@@ -843,12 +843,17 @@ with graphs_tab:
 
 with radar_tab:
     radar_provider = st.radio(
-        'Source du radar', ('Météo&Radar', 'Windy'), horizontal=True, key='radar_provider',
+        'Source du radar', ('Météo&Radar', 'Windy', 'IRM'), horizontal=True, key='radar_provider',
     )
     if radar_provider == 'Météo&Radar':
         coordinates = f'{latitude:.4f},{longitude:.4f}'
-        radar_query = urlencode({'wrx': coordinates, 'wry': coordinates, 'wrm': 7}, safe=',')
+        radar_query = urlencode({
+            'wrx': coordinates, 'wry': coordinates, 'wrm': 7,
+            'lang': 'fr', 'language': 'fr', 'timeZone': 'Europe/Brussels',
+        }, safe=',')
         iframe(f'https://radar.wo-cloud.com/desktop/wr/interactive?{radar_query}', height=650)
+    elif radar_provider == 'IRM':
+        iframe('https://www.meteo.be/myMeteoDemo/fr/radarFR/', height=650, scrolling=True)
     else:
         radar_query = urlencode({
             'type': 'map',
