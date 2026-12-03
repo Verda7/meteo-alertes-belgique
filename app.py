@@ -848,17 +848,40 @@ with radar_tab:
 
 with vigilance_tab:
     st.markdown('<div class="section">Vue d’ensemble</div>',unsafe_allow_html=True)
-    min_temp,n_temp=choose_aggregate(datasets,'temp','min',mode,hours)
-    gust,n_gust=choose_aggregate(datasets,'gust','max',mode,hours)
-    rain,n_rain=choose_aggregate(datasets,'rain','sum',mode,hours)
-    max_snow,n_snow=choose_aggregate(datasets,'snow','sum',mode,hours)
-    c1,c2=st.columns(2)
-    with c1:mini('🌡️ Minimum (modèles actifs)',f'{min_temp:.1f} °C' if min_temp is not None else '—',f'{n_temp} modèle(s) · {mode.lower()}')
-    with c2:mini('💨 Rafales maximales',f'{gust:.0f} km/h' if gust is not None else '—',f'{n_gust} modèle(s)')
-    c3,c4=st.columns(2)
-    with c3:mini('🌧️ Cumul de précipitations',f'{rain:.1f} mm' if rain is not None else '—',f'{n_rain} modèle(s)')
-    with c4:mini('🌨️ Cumul neige (indicatif)',f'{max_snow:.1f} cm' if max_snow is not None else '—',f'{n_snow} modèle(s)')
-    st.caption('Les cumuls utilisent les modèles qui disposent de toutes les échéances de la période.')
+    min_temp, n_min_temp = choose_aggregate(datasets, 'temp', 'min', mode, hours)
+    max_temp, n_max_temp = choose_aggregate(datasets, 'temp', 'max', mode, hours)
+    gust, n_gust = choose_aggregate(datasets, 'gust', 'max', mode, hours)
+    rain, n_rain = choose_aggregate(datasets, 'rain', 'sum', mode, hours)
+    max_snow, n_snow = choose_aggregate(datasets, 'snow', 'sum', mode, hours)
+    c1, c2 = st.columns(2)
+    with c1:
+        mini('🌡️ Température minimale', f'{min_temp:.1f} °C' if min_temp is not None else '—',
+             f'{n_min_temp} modèle(s)')
+    with c2:
+        mini('🌡️ Température maximale', f'{max_temp:.1f} °C' if max_temp is not None else '—',
+             f'{n_max_temp} modèle(s)')
+    c3, c4 = st.columns(2)
+    with c3:
+        mini('💨 Rafales maximales', f'{gust:.0f} km/h' if gust is not None else '—', f'{n_gust} modèle(s)')
+    with c4:
+        mini('🌧️ Cumul de précipitations', f'{rain:.1f} mm' if rain is not None else '—', f'{n_rain} modèle(s)')
+    c5, _ = st.columns(2)
+    with c5:
+        mini('🌨️ Cumul neige (indicatif)', f'{max_snow:.1f} cm' if max_snow is not None else '—',
+             f'{n_snow} modèle(s)')
+    with st.expander('Comprendre la vigilance locale'):
+        st.markdown(
+            f'L’analyse couvre les **{hours} prochaines heures** à partir de {start:%H h %M}, heure belge, '
+            'pour la localité sélectionnée. Le minimum et le maximum correspondent aux températures '
+            'les plus basse et haute prévues par les modèles actifs. Les cumuls retiennent les modèles '
+            'qui couvrent toute la période.'
+        )
+        st.markdown(
+            'Les cartes de risque indiquent la plage pendant laquelle au moins un modèle signale le phénomène '
+            'et l’heure du signal le plus marqué. Pour le brouillard, l’appli utilise la visibilité prévue '
+            'ou, à défaut, un indice fondé sur l’humidité, le point de rosée et les nuages bas. '
+            'Les avis officiels de l’IRM sont disponibles dans l’onglet **Alertes IRM**.'
+        )
 
     st.markdown('<div class="section">Avertissements prioritaires</div>',unsafe_allow_html=True)
     ordered=sorted(EVENTS,key=lambda item:max((i['level'] for i in alerts[item[0]]),default=0),reverse=True)
