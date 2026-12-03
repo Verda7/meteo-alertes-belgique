@@ -19,7 +19,7 @@ CLEAR_COLORS = ((0, 192, 0), (0, 0, 255))
 CLOUD_COLOR = (255, 255, 255)
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@st.cache_data(ttl=60, show_spinner=False)
 def latest_cloud_image():
     try:
         response = requests.get(WMS, params={'service': 'WMS', 'version': '1.3.0',
@@ -53,6 +53,14 @@ def cloud_fraction(image):
     return cloudy / valid
 
 
+def local_cloud_coverage(image):
+    # Le centre couvre environ 7 km de côté dans la fenêtre satellite de 14 km.
+    margin = 8
+    center = image.crop((margin, margin, image.width - margin, image.height - margin))
+    fraction = cloud_fraction(center)
+    return cloud_fraction(image) if fraction is None else fraction
+
+
 @st.cache_data(ttl=300, max_entries=256, show_spinner=False)
 def local_cloud_fraction(latitude, longitude, timestamp):
     # Un carré d’environ 14 km de côté centré sur la localité.
@@ -71,7 +79,7 @@ def local_cloud_fraction(latitude, longitude, timestamp):
         response.raise_for_status()
         with Image.open(BytesIO(response.content), formats=['PNG']) as image:
             if image.size == (33, 33):
-                return cloud_fraction(image)
+                return local_cloud_coverage(image)
     except (requests.RequestException, OSError, Image.DecompressionBombError):
         return None
     return None
