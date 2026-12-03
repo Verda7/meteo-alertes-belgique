@@ -51,7 +51,6 @@ WEEKLY_MODELS = ('AROME France HD', 'ICON-D2', 'ECMWF IFS 9 km', 'ECMWF IFS 0,25
 VIGILANCE_MODELS = tuple(name for name in WEEKLY_MODELS if name != 'ECMWF IFS 9 km')
 # Minimum local inspiré des cumuls de référence de l’IRM, en mm sur 1 h, 6 h et 24 h.
 RAIN_THRESHOLDS = ((20, 20, 25), (31, 41, 51), (50, 60, 100))
-WINDY_EMBED_URL = 'https://embed.windy.com/embed.html'
 TEMPERATURE_MAP = 'https://maps.meteo-be.net/temperature/recent/bel-m/_latest.fr.png'
 REVES_WEBCAM = 'https://cams.meteo-be.net/reves/default/_latest.jpg'
 PARAMS = {
@@ -842,30 +841,12 @@ with graphs_tab:
     render_charts(week.iloc[:-1], days)
 
 with radar_tab:
-    radar_provider = st.radio(
-        'Source du radar', ('Météo&Radar', 'Windy', 'IRM'), horizontal=True, key='radar_provider',
-    )
-    if radar_provider == 'Météo&Radar':
-        coordinates = f'{latitude:.4f},{longitude:.4f}'
-        radar_query = urlencode({
-            'wrx': coordinates, 'wry': coordinates, 'wrm': 7,
-            'lang': 'fr', 'language': 'fr', 'timeZone': 'Europe/Brussels',
-        }, safe=',')
-        iframe(f'https://radar.wo-cloud.com/desktop/wr/interactive?{radar_query}', height=650)
-    elif radar_provider == 'IRM':
-        iframe('https://www.meteo.be/myMeteoDemo/fr/radarFR/', height=650, scrolling=True)
-    else:
-        radar_query = urlencode({
-            'type': 'map',
-            'location': 'coordinates',
-            'lat': latitude,
-            'lon': longitude,
-            'zoom': 8,
-            'overlay': 'radar',
-            'level': 'surface',
-            'marker': 'true',
-        })
-        iframe(f'{WINDY_EMBED_URL}?{radar_query}', height=600)
+    coordinates = f'{latitude:.4f},{longitude:.4f}'
+    radar_query = urlencode({
+        'wrx': coordinates, 'wry': coordinates, 'wrm': 7,
+        'lang': 'fr', 'language': 'fr', 'timeZone': 'Europe/Brussels',
+    }, safe=',')
+    iframe(f'https://radar.wo-cloud.com/desktop/wr/interactive?{radar_query}', height=650)
 
 with vigilance_tab:
     st.markdown('<div class="section">Vue d’ensemble</div>',unsafe_allow_html=True)
