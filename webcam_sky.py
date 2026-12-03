@@ -69,4 +69,4 @@ def reves_webcam_sky(now):
     if fraction is None:
         return None
     code, label = day_cloud_condition(100 * (1 - fraction))
-    return code, label, 'Webcam de Rèves'
+    return code, label, ''
