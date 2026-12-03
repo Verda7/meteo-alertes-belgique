@@ -102,6 +102,14 @@ CSS = '''
 .fog-sun img{position:absolute;height:auto}
 .fog-sun img:first-child{width:84%;top:-5%;left:8%}
 .fog-sun img:last-child{width:100%;height:38%;bottom:-2%;left:0;object-fit:fill}
+
+.weather-faint-sun{position:relative;display:block;width:100%;height:100%}
+.weather-faint-sun img{box-sizing:border-box;padding-top:13%}
+.weather-faint-sun span{position:absolute;background:#ffdd55;border-radius:20px;
+    width:4%;height:12%;min-width:1px;transform-origin:center bottom}
+.weather-faint-sun span:nth-child(1){left:18%;top:20%;transform:rotate(-46deg)}
+.weather-faint-sun span:nth-child(2){left:25%;top:10%;transform:rotate(-17deg)}
+.weather-faint-sun span:nth-child(3){left:34%;top:8%;transform:rotate(18deg)}
 .weather-with-sun{position:relative;display:block;width:100%;height:100%;line-height:1}
 .weather-with-sun img.sun-badge{position:absolute;width:52%;height:52%;top:-12%;right:-10%}
 .moon-cloud{position:relative;width:1em;height:1em;display:inline-block;line-height:1}

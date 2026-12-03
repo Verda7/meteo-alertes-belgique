@@ -105,7 +105,7 @@ def whole_degrees(value):
     return f'{rounded} °C'
 
 
-def weather_icon(symbol, label, asset=None, *, with_sun=False):
+def weather_icon(symbol, label, asset=None, *, with_sun=False, faint_sun=False):
     title = html.escape(label)
     if asset:
         symbol = f'<img src="data:image/png;base64,{station_icon(asset)}" alt="">'
@@ -116,6 +116,13 @@ def weather_icon(symbol, label, asset=None, *, with_sun=False):
             f'{symbol}<img class="sun-badge" src="data:image/png;base64,{sun}" alt=""></span>'
         )
         title += ' et éclaircies'
+    elif faint_sun:
+        symbol = (
+            '<span class="weather-faint-sun" aria-hidden="true">'
+            '<span></span><span></span><span></span>'
+            f'{symbol}</span>'
+        )
+        title += ' avec de timides éclaircies possibles'
     return f'<span class="weather-icon" role="img" aria-label="{title}" title="{title}">{symbol}</span>'
 
 
@@ -130,12 +137,13 @@ def day_cloud_condition(cloud):
     return min(category, 3), DAY_SKY_LABELS[category]
 
 
-def day_sky_icon(code, label):
+def day_sky_icon(code, label, *, sunshine=0):
     # Code 3 covers both very cloudy and overcast skies.
     category = DAY_SKY_LABELS.index(label) if label else (4 if code == 3 else int(code))
     label = DAY_SKY_LABELS[category]
     symbol, _ = weather(code)
-    return weather_icon(symbol, label, DAY_SKY_ASSETS[category]), label
+    faint_sun = label == 'Très nuageux' and pd.notna(sunshine) and sunshine >= 5 * 60
+    return weather_icon(symbol, label, DAY_SKY_ASSETS[category], faint_sun=faint_sun), label
 
 
 def local_banner_sky(conditions, observation, condition_hour, night):
@@ -148,11 +156,11 @@ def local_banner_sky(conditions, observation, condition_hour, night):
             code, asset, condition = station_condition({'code': observed_code})
             condition = description or condition
             if not night and code in (0, 1, 2, 3):
-                icon, label = day_sky_icon(code, description)
+                icon, label = day_sky_icon(code, description, sunshine=conditions.get('sun', 0))
                 return icon, label, source
     cloud = conditions.get('cloud', float('nan'))
     if not night and (pd.isna(code) or code in (0, 1, 2, 3)) and pd.notna(cloud):
-        icon, label = day_sky_icon(*day_cloud_condition(cloud))
+        icon, label = day_sky_icon(*day_cloud_condition(cloud), sunshine=conditions.get('sun', 0))
         return icon, label, source
     if (night and (not observation or observation[0] is None) and pd.notna(cloud)
             and (pd.isna(code) or code in (0, 1, 2, 3))
@@ -259,7 +267,8 @@ def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representati
     if not night and not station_style and (pd.isna(code) or code in (0, 1, 2, 3)):
         cloud = sample.get('cloud', pd.Series(dtype=float)).mean()
         if pd.notna(cloud):
-            icon, _ = day_sky_icon(*day_cloud_condition(cloud))
+            sunshine = sunshine_seconds(hours, lit_start, lit_end)
+            icon, _ = day_sky_icon(*day_cloud_condition(cloud), sunshine=sunshine)
             return icon
     if night and not station_style and (pd.isna(code) or code in (0, 1, 2, 3)):
         cloud = sample.get('cloud', pd.Series(dtype=float)).mean()
