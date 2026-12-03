@@ -820,7 +820,9 @@ with forecast_tab:
         forecast_text = Path(__file__).with_name('previsions.txt').read_text(encoding='utf-8-sig').strip()
     except (OSError, UnicodeError):
         forecast_text = ''
-    if forecast_text:
+    if forecast_text.startswith('<div class="public-weather-bulletin">'):
+        st.html(forecast_text)
+    elif forecast_text:
         escaped_forecast = html.escape(forecast_text).replace('\n', '&#10;')
         st.markdown(
             '<div style="white-space: pre-wrap; overflow-wrap: anywhere;">'
