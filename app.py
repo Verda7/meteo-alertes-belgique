@@ -21,6 +21,7 @@ from observations import (belgian_reports, charleroi_feel, closest_temperature,
 from reves_sky import REVES_COORDINATES, reves_banner_sky
 from solar_display import daylight_times, sky_background
 from satellite import satellite_sky
+from webcam_sky import REVES_WEBCAM, reves_webcam_sky
 from official import COLORS as IRM_COLORS, COLOR_INDICATORS, ZONES, current_warnings, official_feed
 from xml.etree.ElementTree import ParseError
 
@@ -52,7 +53,6 @@ VIGILANCE_MODELS = tuple(name for name in WEEKLY_MODELS if name != 'ECMWF IFS 9 
 # Minimum local inspiré des cumuls de référence de l’IRM, en mm sur 1 h, 6 h et 24 h.
 RAIN_THRESHOLDS = ((20, 20, 25), (31, 41, 51), (50, 60, 100))
 TEMPERATURE_MAP = 'https://maps.meteo-be.net/temperature/recent/bel-m/_latest.fr.png'
-REVES_WEBCAM = 'https://cams.meteo-be.net/reves/default/_latest.jpg'
 PARAMS = {
     'temperature_2m':'temp', 'apparent_temperature':'feel', 'sunshine_duration':'sun', 'relative_humidity_2m':'rh',
     'dew_point_2m':'dew', 'precipitation':'rain', 'snowfall':'snow',
@@ -683,6 +683,10 @@ def render_live_hero(current_time):
     def best_sky(observation):
         if observation and observation[0] is not None and observation[0] > 3:
             return observation
+        if is_reves_area and not sky_night:
+            webcam_sky = reves_webcam_sky(current_time)
+            if webcam_sky is not None:
+                return webcam_sky
         satellite = satellite_sky(latitude, longitude, current_time, night=sky_night)
         selected = satellite or use_nearby_sky(observation, conditions)
         cloud = conditions.get('cloud', float('nan'))
