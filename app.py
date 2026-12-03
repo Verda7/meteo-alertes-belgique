@@ -842,17 +842,23 @@ with graphs_tab:
     render_charts(week.iloc[:-1], days)
 
 with radar_tab:
-    radar_query = urlencode({
-        'type': 'map',
-        'location': 'coordinates',
-        'lat': latitude,
-        'lon': longitude,
-        'zoom': 8,
-        'overlay': 'radar',
-        'level': 'surface',
-        'marker': 'true',
-    })
-    iframe(f'{WINDY_EMBED_URL}?{radar_query}', height=600)
+    radar_provider = st.radio(
+        'Source du radar', ('Météo&Radar', 'Windy'), horizontal=True, key='radar_provider',
+    )
+    if radar_provider == 'Météo&Radar':
+        iframe('https://www.meteoetradar.com/meteo/charleroi/16364752', height=720, scrolling=True)
+    else:
+        radar_query = urlencode({
+            'type': 'map',
+            'location': 'coordinates',
+            'lat': latitude,
+            'lon': longitude,
+            'zoom': 8,
+            'overlay': 'radar',
+            'level': 'surface',
+            'marker': 'true',
+        })
+        iframe(f'{WINDY_EMBED_URL}?{radar_query}', height=600)
 
 with vigilance_tab:
     st.markdown('<div class="section">Vue d’ensemble</div>',unsafe_allow_html=True)
