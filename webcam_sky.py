@@ -8,25 +8,33 @@ import requests
 import streamlit as st
 from PIL import Image, ImageOps
 
+from weekly import day_cloud_condition
+
 REVES_WEBCAM = 'https://cams.meteo-be.net/reves/default/_latest.jpg'
 MAX_FRAME_AGE = timedelta(minutes=10)
 
 
 def blue_sky_fraction(image):
-    # Deux zones au-dessus des arbres, des toits et des incrustations de la webcam.
-    regions = ((.10, .09, .55, .20), (.62, .08, .90, .48))
-    blue_pixels = total_pixels = 0
+    # Inclure la bande de ciel à droite près de l'horizon où passent les nuages bas.
+    # Les rectangles évitent les arbres, les toits et les incrustations.
+    regions = ((.10, .09, .55, .20), (.62, .08, .90, .48), (.64, .48, .94, .64))
+    blue_pixels = cloud_pixels = total_pixels = 0
     for left, top, right, bottom in regions:
         area = image.crop((
             round(left * image.width), round(top * image.height),
             round(right * image.width), round(bottom * image.height),
         )).convert('RGB')
         area.thumbnail((160, 120))
-        pixels = area.getdata()
-        blue_pixels += sum(b >= 65 and b - r >= 18 and g - r >= 7 and b - g >= 5
-                           for r, g, b in pixels)
+        for red, green, blue in area.getdata():
+            if blue >= 65 and blue - red >= 18 and green - red >= 7 and blue - green >= 5:
+                blue_pixels += 1
+            elif min(red, green, blue) >= 60 and max(red, green, blue) - min(red, green, blue) <= 35:
+                cloud_pixels += 1
         total_pixels += area.width * area.height
-    return blue_pixels / total_pixels if total_pixels else 0
+    sky_pixels = blue_pixels + cloud_pixels
+    if not sky_pixels or sky_pixels < .85 * total_pixels:
+        return None
+    return blue_pixels / sky_pixels
 
 
 @st.cache_data(ttl=60, show_spinner=False)
@@ -58,8 +66,7 @@ def reves_webcam_sky(now):
     captured_at, fraction = frame
     if not timedelta(0) <= now - captured_at <= MAX_FRAME_AGE:
         return None
-    if fraction >= .90:
-        return 0, 'Ensoleillé', 'Webcam de Rèves'
-    if fraction >= .45:
-        return 2, 'Partiellement nuageux', 'Webcam de Rèves'
-    return None
+    if fraction is None:
+        return None
+    code, label = day_cloud_condition(100 * (1 - fraction))
+    return code, label, 'Webcam de Rèves'
