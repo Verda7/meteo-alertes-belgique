@@ -846,7 +846,9 @@ with radar_tab:
         'Source du radar', ('Météo&Radar', 'Windy'), horizontal=True, key='radar_provider',
     )
     if radar_provider == 'Météo&Radar':
-        iframe('https://www.meteoetradar.com/meteo/charleroi/16364752', height=720, scrolling=True)
+        coordinates = f'{latitude:.4f},{longitude:.4f}'
+        radar_query = urlencode({'wrx': coordinates, 'wry': coordinates, 'wrm': 7}, safe=',')
+        iframe(f'https://radar.wo-cloud.com/desktop/wr/interactive?{radar_query}', height=650)
     else:
         radar_query = urlencode({
             'type': 'map',
