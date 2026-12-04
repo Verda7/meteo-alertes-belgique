@@ -568,6 +568,11 @@ def render_charts(week, days):
                 continue
             if bars:
                 fig.add_bar(x=x, y=values, name=label, marker_color=color)
+                if field == 'liquid':
+                    fig.update_traces(
+                        customdata=values.map(lambda value: measure(value, '', 1)),
+                        hovertemplate='%{customdata} mm/h<extra>Pluie</extra>',
+                    )
             else:
                 precision = '.1f' if unit == '°C' else '.0f'
                 fig.add_scatter(x=x, y=values, name=label, line={'color': color}, mode='lines',
