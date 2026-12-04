@@ -340,7 +340,17 @@ def day_periods(now):
     return periods[:4]
 
 
-def render_day(week, now, latitude, longitude, frames):
+def night_temperature(model_temperatures, start, end, fallback):
+    if len(model_temperatures) != 2:
+        return fallback
+    hours = pd.date_range(start, end, freq='h', inclusive='left')
+    arome, aladin = (temperatures.reindex(hours) for temperatures in model_temperatures)
+    if arome.isna().any() or aladin.isna().any():
+        return fallback
+    return (arome.min() + aladin.min()) / 2
+
+
+def render_day(week, now, latitude, longitude, frames, *, night_models=()):
     hour = pd.Timedelta(hours=1)
     periods = day_periods(now)
     fog, fog_agreement = confirmed_fog_hours(frames, periods[0][1])
@@ -363,6 +373,8 @@ def render_day(week, now, latitude, longitude, frames):
             afternoon = label == 'Après-midi'
             caption = 'Max. de l’après-midi' if afternoon else 'Min. de la nuit'
             temperature, feel = period_temperature(week, start, end, 'max' if afternoon else 'min')
+            if label == 'Nuit':
+                temperature = night_temperature(night_models, start, end, temperature)
 
         agreement_hours = fog_agreement[(fog_agreement >= start) & (fog_agreement < end)]
         if agreement_hours.isin(agreement_hours + hour).any():

@@ -402,15 +402,18 @@ def number(x):
 
 
 @st.cache_data(ttl=600,show_spinner=False)
-def open_model(endpoint, model, latitude, longitude):
+def open_model(endpoint, model, latitude, longitude, *, temperature_only=False):
     url=f'https://api.open-meteo.com/v1/{endpoint}'
-    base={'latitude':latitude,'longitude':longitude,'timezone':'Europe/Brussels','timeformat':'unixtime','forecast_days':8,
+    base={'latitude':latitude,'longitude':longitude,'timezone':'Europe/Brussels','timeformat':'unixtime',
+          'forecast_days': 2 if temperature_only else 8,
           'models':model,'wind_speed_unit':'kmh','temperature_unit':'celsius','precipitation_unit':'mm'}
     # Reduce fields progressively: not every model supports every variable.
     groups=[list(PARAMS),[x for x in PARAMS if x not in ('cloud_cover_mid','cloud_cover_high')],
             [x for x in PARAMS if x not in ('visibility','dew_point_2m','cloud_cover_low','cloud_cover_mid','cloud_cover_high')],
             ['temperature_2m','apparent_temperature','sunshine_duration','is_day','relative_humidity_2m','precipitation','rain','snowfall','wind_speed_10m','wind_gusts_10m','weather_code','cloud_cover'],
             ['temperature_2m','precipitation','wind_gusts_10m']]
+    if temperature_only:
+        groups = [['temperature_2m']]
     reasons=[]
     for group in groups:
         try:
@@ -759,6 +762,16 @@ days = pd.date_range(first_day, periods=7, freq='D')
 week_index = pd.date_range(first_day, first_day + pd.DateOffset(days=7), freq='h')
 weekly_frames = [all_datasets[name] for name in WEEKLY_MODELS if name in all_datasets]
 week = ensemble(weekly_frames, week_index)
+night_models = ()
+arome = all_datasets.get('AROME France HD')
+if arome is not None:
+    try:
+        aladin = open_model('forecast', 'chmi_aladin_central_europe_2km', latitude, longitude,
+                            temperature_only=True)
+    except ValueError:
+        pass
+    else:
+        night_models = (arome.set_index('time')['temp'], aladin.set_index('time')['temp'])
 _, forecast_fog = confirmed_fog_hours(weekly_frames, start)
 datasets = {}
 rain_datasets = {}
@@ -782,7 +795,7 @@ def render_live_day():
     with hero.container():
         render_live_hero(current_time)
     with day_content.container():
-        render_day(week, current_time, latitude, longitude, weekly_frames)
+        render_day(week, current_time, latitude, longitude, weekly_frames, night_models=night_models)
 
 
 render_live_day()
