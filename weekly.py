@@ -309,19 +309,20 @@ def period_temperature(week, start, end, selection):
     return sample.at[hour, 'temp'], sample.at[hour, 'feel']
 
 
-def lowest_dawn(frames, sunrise):
-    hour = pd.Timedelta(hours=1)
+def lowest_dawn(frames, day, model_temperatures=()):
+    start, end = day.replace(hour=4), day.replace(hour=10)
     candidates = []
     for frame in frames:
-        temperatures = period_temperature(frame.set_index('time'), sunrise - hour, sunrise + hour, 'min')
+        temperatures = period_temperature(frame.set_index('time'), start, end, 'min')
         if pd.notna(temperatures[0]):
             candidates.append(temperatures)
-    return min(candidates, key=lambda pair: pair[0], default=(float('nan'), float('nan')))
+    temperature, feel = min(candidates, key=lambda pair: pair[0], default=(float('nan'), float('nan')))
+    return period_model_temperature(model_temperatures, start, end, temperature), feel
 
 
 @st.cache_data(ttl=30 * 3600, max_entries=2048, show_spinner=False)
-def settled_dawn(latitude, longitude, sunrise, _frames):
-    temperature, feel = lowest_dawn(_frames, sunrise)
+def settled_dawn(latitude, longitude, day, _frames, _model_temperatures=()):
+    temperature, feel = lowest_dawn(_frames, day, _model_temperatures)
     if pd.isna(temperature):
         raise LookupError('Prévision à l’aube indisponible')
     return temperature, feel
@@ -340,13 +341,15 @@ def day_periods(now):
     return periods[:4]
 
 
-def night_temperature(model_temperatures, start, end, fallback):
-    hours = pd.date_range(start, end, freq='h', inclusive='left')
+def period_model_temperature(model_temperatures, start, end, fallback):
+    first_hour = pd.Timestamp(start).tz_convert('UTC').ceil('h')
+    last_bound = pd.Timestamp(end).tz_convert('UTC')
+    hours = pd.date_range(first_hour, last_bound, freq='h', inclusive='left')
     minima = []
     for temperatures in model_temperatures:
-        night = temperatures.reindex(hours)
-        if night.notna().all():
-            minima.append(night.min())
+        sample = temperatures.reindex(hours)
+        if sample.notna().all() and not sample.empty:
+            minima.append(sample.min())
     return sum(minima) / len(minima) if minima else fallback
 
 
@@ -359,13 +362,14 @@ def render_day(week, now, latitude, longitude, frames, *, night_models=()):
         sunrise, sunset = daylight_times(latitude, longitude, start)
         if label == 'Matin':
             caption = 'Min. à l’aube'
-            if now >= sunrise + hour:
+            day = start.normalize()
+            if now >= day.replace(hour=9):
                 try:
-                    temperature, feel = settled_dawn(latitude, longitude, sunrise, frames)
+                    temperature, feel = settled_dawn(latitude, longitude, day, frames, night_models)
                 except LookupError:
                     temperature = feel = float('nan')
             else:
-                temperature, feel = lowest_dawn(frames, sunrise)
+                temperature, feel = lowest_dawn(frames, day, night_models)
         elif label == 'Soirée':
             caption = 'Max. en début de soirée'
             temperature, feel = period_temperature(week, start, start.replace(hour=21), 'max')
@@ -374,7 +378,7 @@ def render_day(week, now, latitude, longitude, frames, *, night_models=()):
             caption = 'Max. de l’après-midi' if afternoon else 'Min. de la nuit'
             temperature, feel = period_temperature(week, start, end, 'max' if afternoon else 'min')
             if label == 'Nuit':
-                temperature = night_temperature(night_models, start, end, temperature)
+                temperature = period_model_temperature(night_models, start, end, temperature)
 
         agreement_hours = fog_agreement[(fog_agreement >= start) & (fog_agreement < end)]
         if agreement_hours.isin(agreement_hours + hour).any():
