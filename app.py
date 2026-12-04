@@ -403,18 +403,18 @@ def number(x):
 
 
 @st.cache_data(ttl=600,show_spinner=False)
-def open_model(endpoint, model, latitude, longitude, *, temperature_only=False):
+def open_model(endpoint, model, latitude, longitude, *, temperature_fields_only=False):
     url=f'https://api.open-meteo.com/v1/{endpoint}'
     base={'latitude':latitude,'longitude':longitude,'timezone':'Europe/Brussels','timeformat':'unixtime',
-          'forecast_days': 2 if temperature_only else 8,
+          'forecast_days': 2 if temperature_fields_only else 8,
           'models':model,'wind_speed_unit':'kmh','temperature_unit':'celsius','precipitation_unit':'mm'}
     # Reduce fields progressively: not every model supports every variable.
     groups=[list(PARAMS),[x for x in PARAMS if x not in ('cloud_cover_mid','cloud_cover_high')],
             [x for x in PARAMS if x not in ('visibility','dew_point_2m','cloud_cover_low','cloud_cover_mid','cloud_cover_high')],
             ['temperature_2m','apparent_temperature','sunshine_duration','is_day','relative_humidity_2m','precipitation','rain','snowfall','wind_speed_10m','wind_gusts_10m','weather_code','cloud_cover'],
             ['temperature_2m','precipitation','wind_gusts_10m']]
-    if temperature_only:
-        groups = [['temperature_2m']]
+    if temperature_fields_only:
+        groups = [['temperature_2m', 'apparent_temperature'], ['temperature_2m']]
     reasons=[]
     for group in groups:
         try:
@@ -764,16 +764,20 @@ week_index = pd.date_range(first_day, first_day + pd.DateOffset(days=7), freq='h
 weekly_frames = [all_datasets[name] for name in WEEKLY_MODELS if name in all_datasets]
 week = ensemble(weekly_frames, week_index)
 day_options = {}
-if 'night_models' in signature(render_day).parameters:
+day_parameters = signature(render_day).parameters
+if 'period_models' in day_parameters or 'night_models' in day_parameters:
     arome = all_datasets.get('AROME France HD')
     try:
         aladin = open_model('forecast', 'chmi_aladin_central_europe_2km', latitude, longitude,
-                            temperature_only=True)
+                            temperature_fields_only=True)
     except ValueError:
         aladin = None
-    day_options['night_models'] = tuple(
-        frame.set_index('time')['temp'] for frame in (arome, aladin) if frame is not None
-    )
+    model_frames = tuple(frame.set_index('time')[['temp', 'feel']]
+                         for frame in (arome, aladin) if frame is not None)
+    if 'period_models' in day_parameters:
+        day_options['period_models'] = model_frames
+    else:
+        day_options['night_models'] = tuple(frame['temp'] for frame in model_frames)
 _, forecast_fog = confirmed_fog_hours(weekly_frames, start)
 datasets = {}
 rain_datasets = {}
