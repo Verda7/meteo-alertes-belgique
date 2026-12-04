@@ -618,13 +618,11 @@ def render_charts(week, days):
             fig.update_xaxes(color='#e2e8f0', gridcolor='#43516a')
             fig.update_yaxes(color='#e2e8f0', gridcolor='#43516a')
         st.plotly_chart(
-            fig, use_container_width=True, key=f'chart_{traces[0][0]}',
+            fig, use_container_width=True, key=f'fixed_chart_{traces[0][0]}',
             theme=None if light_mode else 'streamlit',
             config={
+                'displayModeBar': False,
                 'scrollZoom': False,
                 'doubleClick': False,
-                'modeBarButtonsToRemove': [
-                    'zoom2d', 'pan2d', 'zoomIn2d', 'zoomOut2d', 'autoScale2d', 'resetScale2d',
-                ],
             },
         )
