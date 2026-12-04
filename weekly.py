@@ -578,10 +578,12 @@ def render_charts(week, days):
         fig.update_layout(
             template='plotly_dark', height=310, margin=dict(l=10, r=12, t=10, b=70),
             yaxis_title=unit, hovermode='x unified', legend=dict(orientation='h', y=-0.25),
+            dragmode=False,
         )
         fig.update_xaxes(tickvals=days.tz_localize(None),
                          ticktext=[f'{DAYS[d.dayofweek]}<br>{d:%d/%m}' for d in days],
-                         hoverformat='%d/%m %H:%M')
+                         hoverformat='%d/%m %H:%M', fixedrange=True)
+        fig.update_yaxes(fixedrange=True)
         if unit == '°C':
             values = week[['temp', 'feel']].stack()
             low, high = values.min(), values.max()
@@ -610,5 +612,14 @@ def render_charts(week, days):
                               font_color='#f1f5f9', legend_font_color='#f1f5f9')
             fig.update_xaxes(color='#e2e8f0', gridcolor='#43516a')
             fig.update_yaxes(color='#e2e8f0', gridcolor='#43516a')
-        st.plotly_chart(fig, use_container_width=True, key=f'chart_{traces[0][0]}',
-                        theme=None if light_mode else 'streamlit')
+        st.plotly_chart(
+            fig, use_container_width=True, key=f'chart_{traces[0][0]}',
+            theme=None if light_mode else 'streamlit',
+            config={
+                'scrollZoom': False,
+                'doubleClick': False,
+                'modeBarButtonsToRemove': [
+                    'zoom2d', 'pan2d', 'zoomIn2d', 'zoomOut2d', 'autoScale2d', 'resetScale2d',
+                ],
+            },
+        )
