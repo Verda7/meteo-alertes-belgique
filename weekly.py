@@ -341,13 +341,13 @@ def day_periods(now):
 
 
 def night_temperature(model_temperatures, start, end, fallback):
-    if len(model_temperatures) != 2:
-        return fallback
     hours = pd.date_range(start, end, freq='h', inclusive='left')
-    arome, aladin = (temperatures.reindex(hours) for temperatures in model_temperatures)
-    if arome.isna().any() or aladin.isna().any():
-        return fallback
-    return (arome.min() + aladin.min()) / 2
+    minima = []
+    for temperatures in model_temperatures:
+        night = temperatures.reindex(hours)
+        if night.notna().all():
+            minima.append(night.min())
+    return sum(minima) / len(minima) if minima else fallback
 
 
 def render_day(week, now, latitude, longitude, frames, *, night_models=()):

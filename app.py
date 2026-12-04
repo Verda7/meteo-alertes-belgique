@@ -764,15 +764,16 @@ week_index = pd.date_range(first_day, first_day + pd.DateOffset(days=7), freq='h
 weekly_frames = [all_datasets[name] for name in WEEKLY_MODELS if name in all_datasets]
 week = ensemble(weekly_frames, week_index)
 day_options = {}
-arome = all_datasets.get('AROME France HD')
-if arome is not None and 'night_models' in signature(render_day).parameters:
+if 'night_models' in signature(render_day).parameters:
+    arome = all_datasets.get('AROME France HD')
     try:
         aladin = open_model('forecast', 'chmi_aladin_central_europe_2km', latitude, longitude,
                             temperature_only=True)
     except ValueError:
-        pass
-    else:
-        day_options['night_models'] = (arome.set_index('time')['temp'], aladin.set_index('time')['temp'])
+        aladin = None
+    day_options['night_models'] = tuple(
+        frame.set_index('time')['temp'] for frame in (arome, aladin) if frame is not None
+    )
 _, forecast_fog = confirmed_fog_hours(weekly_frames, start)
 datasets = {}
 rain_datasets = {}
