@@ -469,6 +469,36 @@ def sunshine_seconds(hours, start, end):
     return sunshine
 
 
+def snow_precipitation_icon(*, mixed=False, with_sun=False):
+    asset, ratio = ('eclaircies_pluie', '199/167') if with_sun else ('pluie_faible', '177/114')
+    artwork = station_icon(asset)
+    snowflake = (
+        '<span style="width:29%;height:100%;'
+        'background:linear-gradient(90deg,transparent 39%,#d1efff 39% 61%,transparent 61%),'
+        'linear-gradient(30deg,transparent 39%,#d1efff 39% 61%,transparent 61%),'
+        'linear-gradient(150deg,transparent 39%,#d1efff 39% 61%,transparent 61%)"></span>'
+    )
+    # Keep the drops visible when the forecast combines rain and snow.
+    drop_cover = '' if mixed else (
+        '<span style="position:absolute;left:38.5%;top:67.7%;width:29%;height:30%;'
+        'background:#ecf2f9"></span>'
+    )
+    symbol = (
+        '<span aria-hidden="true" style="position:relative;display:block;width:100%;'
+        f'aspect-ratio:{ratio}">'
+        f'<img src="data:image/png;base64,{artwork}" alt="" style="display:block">'
+        f'{drop_cover}'
+        '<span style="position:absolute;top:100%;left:26%;width:55%;height:20%;'
+        'display:flex;align-items:center;justify-content:space-between">'
+        f'{snowflake * 3}</span></span>'
+    )
+    if mixed:
+        label = 'Averses de neige fondante et éclaircies' if with_sun else 'Neige fondante'
+    else:
+        label = 'Neige et éclaircies'
+    return weather_icon(symbol, label)
+
+
 def summary_period_icon(hours, start, end, sunrise, sunset, fog):
     codes = hours.loc[(hours.index >= start) & (hours.index < end), 'code']
     amounts = preceding_hour_values(hours, start, end)
@@ -479,27 +509,14 @@ def summary_period_icon(hours, start, end, sunrise, sunset, fog):
         return weather_icon('⛈️', 'Orages', 'orage', with_sun=has_clear_spells)
     if codes.isin([56, 57, 66, 67]).any():
         return weather_icon('🌧️', 'Précipitations verglaçantes', with_sun=has_clear_spells)
+    # Total precipitation includes snowfall. Require liquid and snow in the same hour.
+    liquid = amounts.reindex(columns=['liquid', 'showers']).sum(axis=1, min_count=1)
+    snow = amounts.get('snow', pd.Series(float('nan'), index=amounts.index))
+    if (liquid.ge(0.05) & snow.ge(0.1)).any():
+        return snow_precipitation_icon(mixed=True, with_sun=has_clear_spells)
     if codes.isin([71, 73, 75, 77, 85, 86]).any() or amounts.get('snow', pd.Series(dtype=float)).sum() >= 0.1:
         if has_clear_spells:
-            artwork = station_icon('eclaircies_pluie')
-            snowflake = (
-                '<span style="width:29%;height:100%;'
-                'background:linear-gradient(90deg,transparent 39%,#d1efff 39% 61%,transparent 61%),'
-                'linear-gradient(30deg,transparent 39%,#d1efff 39% 61%,transparent 61%),'
-                'linear-gradient(150deg,transparent 39%,#d1efff 39% 61%,transparent 61%)"></span>'
-            )
-            # Match the rain icon's size and cover its drops with the cloud fill.
-            snow_with_sun = (
-                '<span aria-hidden="true" style="position:relative;display:block;width:100%;'
-                'aspect-ratio:199/167">'
-                f'<img src="data:image/png;base64,{artwork}" alt="" style="display:block">'
-                '<span style="position:absolute;left:38.5%;top:67.7%;width:29%;height:30%;'
-                'background:#ecf2f9"></span>'
-                '<span style="position:absolute;top:100%;left:26%;width:55%;height:20%;'
-                'display:flex;align-items:center;justify-content:space-between">'
-                f'{snowflake * 3}</span></span>'
-            )
-            return weather_icon(snow_with_sun, 'Neige et éclaircies')
+            return snow_precipitation_icon(with_sun=True)
         return weather_icon('🌨️', 'Neige')
     rain = amounts['rain']
     if codes.isin([65, 82]).any() or rain.max() >= 4:
