@@ -114,6 +114,11 @@ CSS = '''
 .weather-with-sun{position:relative;display:block;width:100%;height:100%;line-height:1}
 .weather-with-sun img.sun-badge{position:absolute;width:52%;height:52%;top:0;left:0}
 .weather-with-sun .precipitation-symbol{position:absolute;width:86%;height:86%;bottom:0;right:0;font-size:.86em}
+.snow-with-sun{position:relative;display:block;width:100%;height:100%;line-height:1}
+.snow-with-sun img{position:absolute;top:7%;left:0;width:52%;height:52%}
+.snow-with-sun .snow-cloud{position:absolute;top:34%;right:0;font-size:calc(var(--icon-size) * .68);line-height:1}
+.snow-with-sun .snowflakes{position:absolute;bottom:0;right:10%;color:#96ddff;white-space:nowrap;
+    font-size:calc(var(--icon-size) * .24);line-height:1}
 .moon-cloud{position:relative;width:1em;height:1em;display:inline-block;line-height:1}
 .moon-cloud span{position:absolute}
 .moon-cloud span:first-child{font-size:.83em;top:0;left:0}

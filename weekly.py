@@ -480,7 +480,16 @@ def summary_period_icon(hours, start, end, sunrise, sunset, fog):
     if codes.isin([56, 57, 66, 67]).any():
         return weather_icon('🌧️', 'Précipitations verglaçantes', with_sun=has_clear_spells)
     if codes.isin([71, 73, 75, 77, 85, 86]).any() or amounts.get('snow', pd.Series(dtype=float)).sum() >= 0.1:
-        return weather_icon('🌨️', 'Neige', with_sun=has_clear_spells)
+        if has_clear_spells:
+            sun = station_icon('ciel_clair')
+            snow_with_sun = (
+                '<span class="snow-with-sun" aria-hidden="true">'
+                f'<img src="data:image/png;base64,{sun}" alt="">'
+                '<span class="snow-cloud">☁️</span>'
+                '<span class="snowflakes">❄︎❄︎❄︎</span></span>'
+            )
+            return weather_icon(snow_with_sun, 'Neige et éclaircies')
+        return weather_icon('🌨️', 'Neige')
     rain = amounts['rain']
     if codes.isin([65, 82]).any() or rain.max() >= 4:
         return weather_icon('🌧️', 'Pluie forte', 'pluie_forte', with_sun=has_clear_spells)
