@@ -113,7 +113,8 @@ def weather_icon(symbol, label, asset=None, *, with_sun=False, faint_sun=False):
         sun = station_icon('ciel_clair')
         symbol = (
             '<span class="weather-with-sun" aria-hidden="true">'
-            f'{symbol}<img class="sun-badge" src="data:image/png;base64,{sun}" alt=""></span>'
+            f'<img class="sun-badge" src="data:image/png;base64,{sun}" alt="">'
+            f'<span class="precipitation-symbol">{symbol}</span></span>'
         )
         title += ' et éclaircies'
     elif faint_sun:

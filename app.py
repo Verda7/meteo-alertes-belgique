@@ -112,7 +112,8 @@ CSS = '''
 .weather-faint-sun span:nth-child(2){left:29%;top:16%;transform:rotate(-17deg)}
 .weather-faint-sun span:nth-child(3){left:38%;top:13%;transform:rotate(18deg)}
 .weather-with-sun{position:relative;display:block;width:100%;height:100%;line-height:1}
-.weather-with-sun img.sun-badge{position:absolute;width:52%;height:52%;top:-12%;right:-10%}
+.weather-with-sun img.sun-badge{position:absolute;width:52%;height:52%;top:0;left:0}
+.weather-with-sun .precipitation-symbol{position:absolute;width:86%;height:86%;bottom:0;right:0;font-size:.86em}
 .moon-cloud{position:relative;width:1em;height:1em;display:inline-block;line-height:1}
 .moon-cloud span{position:absolute}
 .moon-cloud span:first-child{font-size:.83em;top:0;left:0}
