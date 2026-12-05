@@ -175,7 +175,8 @@ def local_banner_sky(conditions, observation, condition_hour, night):
         asset = 'partiellement_nuageux'
     elif condition == 'Très nuageux':
         asset = 'tres_nuageux'
-    elif code == 3 or (night and code in (0, 1, 2)) or (observation and observation[0] is not None):
+    elif code == 3 or (night and code in (0, 1, 2)) or (
+            observation and observation[0] is not None and asset != 'bruine'):
         asset = None
     return weather_icon(icon, condition, asset), condition, source
 

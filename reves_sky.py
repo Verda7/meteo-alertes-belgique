@@ -10,7 +10,6 @@ OBSERVED_ICONS = {
     2: ('⛅', 'Partiellement nuageux'),
     3: ('☁️', 'Couvert'),
     45: ('🌫️', 'Brouillard'),
-    51: ('🌦️', 'Bruine'),
     61: ('🌧️', 'Pluie'),
     66: ('🌧️', 'Précipitations verglaçantes'),
     73: ('🌨️', 'Neige'),
