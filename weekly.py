@@ -483,10 +483,14 @@ def summary_period_icon(hours, start, end, sunrise, sunset, fog):
         if has_clear_spells:
             sun = station_icon('ciel_clair')
             snow_with_sun = (
-                '<span class="snow-with-sun" aria-hidden="true">'
-                f'<img src="data:image/png;base64,{sun}" alt="">'
-                '<span class="snow-cloud">☁️</span>'
-                '<span class="snowflakes">❄︎❄︎❄︎</span></span>'
+                '<span aria-hidden="true" style="position:relative;display:block;width:88%;height:80%;'
+                'overflow:hidden;line-height:1">'
+                f'<img class="snow-sun" src="data:image/png;base64,{sun}" alt="" '
+                'style="position:absolute;top:0;left:0;width:52%;height:56%;object-fit:contain;object-position:top left">'
+                '<span style="position:absolute;top:29%;right:0;font-size:calc(var(--icon-size) * .63);'
+                'line-height:1">☁️</span>'
+                '<span style="position:absolute;bottom:0;right:9%;font-size:calc(var(--icon-size) * .22);'
+                'line-height:1;white-space:nowrap;color:#96ddff">❄︎❄︎❄︎</span></span>'
             )
             return weather_icon(snow_with_sun, 'Neige et éclaircies')
         return weather_icon('🌨️', 'Neige')
