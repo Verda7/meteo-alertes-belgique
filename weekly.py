@@ -481,22 +481,22 @@ def summary_period_icon(hours, start, end, sunrise, sunset, fog):
         return weather_icon('🌧️', 'Précipitations verglaçantes', with_sun=has_clear_spells)
     if codes.isin([71, 73, 75, 77, 85, 86]).any() or amounts.get('snow', pd.Series(dtype=float)).sum() >= 0.1:
         if has_clear_spells:
-            sun = station_icon('ciel_clair')
+            artwork = station_icon('eclaircies_pluie')
             snowflake = (
                 '<span style="width:29%;height:100%;'
                 'background:linear-gradient(90deg,transparent 39%,#d1efff 39% 61%,transparent 61%),'
                 'linear-gradient(30deg,transparent 39%,#d1efff 39% 61%,transparent 61%),'
                 'linear-gradient(150deg,transparent 39%,#d1efff 39% 61%,transparent 61%)"></span>'
             )
+            # Match the rain icon's size and cover its drops with the cloud fill.
             snow_with_sun = (
-                '<span aria-hidden="true" style="position:relative;display:block;width:88%;height:80%;'
-                'overflow:hidden;line-height:1">'
-                f'<img class="snow-sun" src="data:image/png;base64,{sun}" alt="" '
-                'style="position:absolute;top:0;left:0;width:52%;height:56%;object-fit:contain;object-position:top left">'
-                '<span style="position:absolute;top:23%;right:0;font-size:calc(var(--icon-size) * .44);'
-                'line-height:1">☁️</span>'
-                '<span style="position:absolute;bottom:0;right:3%;width:61%;height:24%;'
-                'display:flex;align-items:center;justify-content:space-between;z-index:1">'
+                '<span aria-hidden="true" style="position:relative;display:block;width:100%;'
+                'aspect-ratio:199/167">'
+                f'<img src="data:image/png;base64,{artwork}" alt="" style="display:block">'
+                '<span style="position:absolute;left:38.5%;top:67.7%;width:29%;height:30%;'
+                'background:#ecf2f9"></span>'
+                '<span style="position:absolute;top:100%;left:26%;width:55%;height:20%;'
+                'display:flex;align-items:center;justify-content:space-between">'
                 f'{snowflake * 3}</span></span>'
             )
             return weather_icon(snow_with_sun, 'Neige et éclaircies')
