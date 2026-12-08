@@ -110,10 +110,13 @@ def whole_degrees(value):
 
 def weather_icon(symbol, label, asset=None, *, with_sun=False, faint_sun=False):
     title = html.escape(label)
-    if label == FREEZING_LABEL:
-        asset = 'precipitations_verglacantes'
     if asset:
-        symbol = f'<img src="data:image/png;base64,{station_icon(asset)}" alt="">'
+        try:
+            artwork = station_icon(asset)
+        except FileNotFoundError:
+            pass
+        else:
+            symbol = f'<img src="data:image/png;base64,{artwork}" alt="">'
     if with_sun:
         sun = station_icon('ciel_clair')
         symbol = (
