@@ -112,8 +112,18 @@ def weather_icon(symbol, label, asset=None, *, with_sun=False, faint_sun=False):
     title = html.escape(label)
     if label == FREEZING_LABEL:
         asset = 'precipitations_verglacantes'
+        # Keep the banner usable if the separate PNG has not been deployed.
+        symbol = (
+            '<span aria-hidden="true" style="position:relative;display:inline-block;line-height:1">'
+            '🌧️<span style="position:absolute;right:0;bottom:0;font-size:.48em">⚠️</span></span>'
+        )
     if asset:
-        symbol = f'<img src="data:image/png;base64,{station_icon(asset)}" alt="">'
+        try:
+            artwork = station_icon(asset)
+        except FileNotFoundError:
+            pass
+        else:
+            symbol = f'<img src="data:image/png;base64,{artwork}" alt="">'
     if with_sun:
         sun = station_icon('ciel_clair')
         symbol = (
@@ -192,6 +202,9 @@ def hero(target, location, heading, row, conditions, observation, condition_hour
     icon, condition, source = reves_sky or local_banner_sky(conditions, observation, condition_hour, night)
     if not icon.startswith('<span class="weather-icon"'):
         icon = weather_icon(icon, condition)
+    if condition == FREEZING_LABEL:
+        condition = 'Précipitations pouvant être verglaçantes'
+        icon = icon.replace(f'"{FREEZING_LABEL}"', f'"{condition}"')
     temp = measure(row.get('temp', float('nan')), ' °C', 1)
     feel = measure(row.get('feel', float('nan')), ' °C', 1)
     sky_note = ''
