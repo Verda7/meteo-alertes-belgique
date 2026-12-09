@@ -225,13 +225,19 @@ def hero(target, location, heading, row, conditions, observation, condition_hour
     if rain_totals:
         rain_time, totals = rain_totals
         entries = []
+        extra_digits = 0
         for label, amount, _ in totals:
             value = '—' if amount is None else measure(amount, ' mm', 1)
-            entries.append(f'<span style="display:inline-block">{html.escape(label)} : <strong>{value}</strong></span>')
+            extra_digits += max(0, len(value.split(' ', 1)[0]) - 3)
+            entries.append(f'<span>{html.escape(label)} : <strong>{value}</strong></span>')
+        # Fit the four groups to the banner width, allowing for wider totals.
+        font_size = 96 / (36 + 0.75 * extra_digits)
         rain_note = (
-            '<div style="border-top:1px solid #ffffff50;margin-top:12px;padding-top:8px">'
+            '<div style="container-type:inline-size;border-top:1px solid #ffffff50;margin-top:12px;padding-top:8px">'
             f'<div class="sub">Relevés de pluie · {rain_time:%H:%M}</div>'
-            '<div style="display:flex;flex-wrap:nowrap;white-space:nowrap;overflow-x:auto;justify-content:space-between;gap:clamp(4px,1.3vw,12px);font-size:clamp(9px,2.85vw,0.9rem)">'
+            '<div style="display:flex;justify-content:flex-start;flex-wrap:nowrap;white-space:nowrap;'
+            'gap:4px;gap:min(10px,1.25cqi);font-size:min(0.9rem,2.4vw);'
+            f'font-size:min(0.9rem,{font_size:.3f}cqi)">'
             + ''.join(entries) + '</div></div>'
         )
     target.markdown(f'''<div class="hero hero-{background}"><h1>Météo</h1>
