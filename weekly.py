@@ -232,7 +232,7 @@ def hero(target, location, heading, row, conditions, observation, condition_hour
             entries.append(f'<span style="display:inline-block">{html.escape(label)} <strong>{value}</strong></span>')
         rain_note = (
             '<div style="border-top:1px solid #ffffff50;margin-top:12px;padding-top:8px">'
-            f'<div class="sub">Pluie à Rèves · {rain_time:%H:%M}</div>'
+            f'<div class="sub">Pluie · {rain_time:%H:%M}</div>'
             '<div style="display:flex;flex-wrap:wrap;gap:4px 12px;font-size:0.9rem">'
             + ''.join(entries) + '</div></div>'
         )
