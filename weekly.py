@@ -229,16 +229,16 @@ def hero(target, location, heading, row, conditions, observation, condition_hour
         for label, amount, _ in totals:
             value = '—' if amount is None else measure(amount, ' mm', 1)
             extra_digits += max(0, len(value.split(' ', 1)[0]) - 3)
-            entries.append(f'<span>{html.escape(label)} : <strong>{value}</strong></span>')
+            entries.append(f'<span>• {html.escape(label)} : <strong>{value}</strong></span>')
         # Fit the four groups to the banner width, allowing for wider totals.
-        font_size = 96 / (36 + 0.75 * extra_digits)
+        font_size = 96 / (39.5 + 0.75 * extra_digits)
         rain_note = (
             '<style>@media(max-width:520px){.hero .rain-values{margin-inline:-14px}}</style>'
             '<div style="border-top:1px solid #ffffff50;margin-top:12px;padding-top:8px">'
-            f'<div class="sub">Relevés de pluie · {rain_time:%H:%M}</div>'
+            f'<div class="sub" style="font-size:13px">Relevés de pluie · {rain_time:%H:%M}</div>'
             '<div class="rain-values" style="container-type:inline-size">'
             '<div style="display:flex;justify-content:flex-start;flex-wrap:nowrap;white-space:nowrap;'
-            'gap:4px;gap:min(10px,1.25cqi);font-size:min(0.9rem,2.4vw);'
+            'gap:4px;gap:min(10px,1.25cqi);font-size:min(0.9rem,2.2vw);'
             f'font-size:min(0.9rem,{font_size:.3f}cqi)">'
             + ''.join(entries) + '</div></div></div>'
         )
