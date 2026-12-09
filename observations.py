@@ -157,7 +157,7 @@ def reves_rain_totals(until):
     """Sum the station’s published ten-minute intervals, timestamped at their end."""
     step = pd.Timedelta(minutes=10)
     midnight = until.tz_convert('Europe/Brussels').normalize()
-    start = min(midnight, until - pd.Timedelta(minutes=70))
+    start = until - pd.Timedelta(hours=48) - 2 * step
     try:
         response = requests.post(
             'https://meteo-be.net/api/graphql',
@@ -189,7 +189,14 @@ def reves_rain_totals(until):
         return None
 
     totals = []
-    for label, boundary in (('10 min', latest - step), ('1 h', latest - 6 * step), ('Depuis minuit', midnight)):
+    windows = (
+        ('10 min', latest - step),
+        ('1 h', latest - pd.Timedelta(hours=1)),
+        ('Depuis minuit', midnight),
+        ('24 h', latest - pd.Timedelta(hours=24)),
+        ('48 h', latest - pd.Timedelta(hours=48)),
+    )
+    for label, boundary in windows:
         values = [amount for timestamp, amount in amounts.items() if boundary < timestamp <= latest]
         expected = (latest - boundary) // step
         totals.append((label, sum(values) if values else None, len(values) < expected))
