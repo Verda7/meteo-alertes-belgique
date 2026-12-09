@@ -233,18 +233,25 @@ def hero(target, location, heading, row, conditions, observation, condition_hour
             entries.append(f'<span>• {html.escape(label)} : <strong>{compact_value}</strong></span>')
         # Fit the four groups to the banner width, allowing for wider totals.
         font_size = 96.5 / (38 + 0.75 * extra_digits)
+        spacer = (
+            '<span class="rain-gap" aria-hidden="true" '
+            'style="display:var(--rain-spacer-display,none);flex:0 1 10px;'
+            'min-width:0;overflow:hidden;visibility:hidden">&nbsp;</span>'
+        )
         rain_note = (
             '<style>.hero .rain-heading{font-size:16px}'
             '@media(max-width:520px){.hero .rain-heading{font-size:14px}'
-            '.hero .rain-values{margin-inline-end:-14px;--rain-gap:0.3cqi;'
-            '--rain-scale:1.065;--rain-max-font:13px}}</style>'
+            '.hero .rain-values{margin-inline-end:-14px;--rain-gap:0px;--rain-spacer-display:block;'
+            '--rain-scale:1.065;--rain-max-font:13px}'
+            '.hero .rain-values > div{margin-inline-end:-5px}'
+            '.hero .rain-values > div > span:not(.rain-gap){flex:none}}</style>'
             '<div style="border-top:1px solid #ffffff50;margin-top:12px;padding-top:8px">'
             f'<div class="sub rain-heading">Relevés de pluie · {rain_time:%H:%M}</div>'
             '<div class="rain-values" style="container-type:inline-size">'
             '<div style="display:flex;justify-content:flex-start;flex-wrap:nowrap;white-space:nowrap;'
             'gap:4px;gap:min(10px,var(--rain-gap,0.9cqi));font-size:min(var(--rain-max-font,15px),calc(2.2vw * var(--rain-scale,1.045)));'
             f'font-size:min(var(--rain-max-font,15px),calc({font_size:.3f}cqi * var(--rain-scale,1.045)))">'
-            + ''.join(entries) + '</div></div></div>'
+            + spacer.join(entries) + '</div></div></div>'
         )
     target.markdown(f'''<div class="hero hero-{background}"><h1>Météo</h1>
     <div class="hero-location">{html.escape(location)}</div>
