@@ -225,14 +225,12 @@ def hero(target, location, heading, row, conditions, observation, condition_hour
     if rain_totals:
         rain_time, totals = rain_totals
         entries = []
-        for label, amount, partial in totals:
+        for label, amount, _ in totals:
             value = '—' if amount is None else measure(amount, ' mm', 1)
-            if amount is not None and partial:
-                value += ' (partiel)'
             entries.append(f'<span style="display:inline-block">{html.escape(label)} <strong>{value}</strong></span>')
         rain_note = (
             '<div style="border-top:1px solid #ffffff50;margin-top:12px;padding-top:8px">'
-            f'<div class="sub">Pluie · {rain_time:%H:%M}</div>'
+            f'<div class="sub">Relevés de pluie · {rain_time:%H:%M}</div>'
             '<div style="display:flex;flex-wrap:wrap;gap:4px 12px;font-size:0.9rem">'
             + ''.join(entries) + '</div></div>'
         )
