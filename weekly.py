@@ -233,12 +233,14 @@ def hero(target, location, heading, row, conditions, observation, condition_hour
         # Fit the four groups to the banner width, allowing for wider totals.
         font_size = 96 / (36 + 0.75 * extra_digits)
         rain_note = (
-            '<div style="container-type:inline-size;border-top:1px solid #ffffff50;margin-top:12px;padding-top:8px">'
+            '<style>@media(max-width:520px){.hero .rain-values{margin-inline:-14px}}</style>'
+            '<div style="border-top:1px solid #ffffff50;margin-top:12px;padding-top:8px">'
             f'<div class="sub">Relevés de pluie · {rain_time:%H:%M}</div>'
+            '<div class="rain-values" style="container-type:inline-size">'
             '<div style="display:flex;justify-content:flex-start;flex-wrap:nowrap;white-space:nowrap;'
             'gap:4px;gap:min(10px,1.25cqi);font-size:min(0.9rem,2.4vw);'
             f'font-size:min(0.9rem,{font_size:.3f}cqi)">'
-            + ''.join(entries) + '</div></div>'
+            + ''.join(entries) + '</div></div></div>'
         )
     target.markdown(f'''<div class="hero hero-{background}"><h1>Météo</h1>
     <div class="hero-location">{html.escape(location)}</div>
