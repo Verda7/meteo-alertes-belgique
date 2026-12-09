@@ -236,9 +236,9 @@ def hero(target, location, heading, row, conditions, observation, condition_hour
         rain_note = (
             '<style>.hero .rain-heading{font-size:16px}'
             '@media(max-width:520px){.hero .rain-heading{font-size:14px}'
-            '.hero .rain-values{margin-inline-end:-14px;--rain-gap:0.55cqi;'
+            '.hero .rain-values{margin-inline-end:-14px;--rain-gap:0.68cqi;'
             '--rain-scale:1.065;--rain-max-font:13px}'
-            '.hero .rain-values > div{margin-inline-end:-3px}}</style>'
+            '.hero .rain-values > div{margin-inline-end:-5px}}</style>'
             '<div style="border-top:1px solid #ffffff50;margin-top:12px;padding-top:8px">'
             f'<div class="sub rain-heading">Relevés de pluie · {rain_time:%H:%M}</div>'
             '<div class="rain-values" style="container-type:inline-size">'
