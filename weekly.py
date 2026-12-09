@@ -171,6 +171,10 @@ def local_banner_sky(conditions, observation, condition_hour, night):
         if observed_code is not None:
             code, asset, condition = station_condition({'code': observed_code})
             condition = description or condition
+            if observed_code in (61, 63, 65):
+                rain_asset, rain_label = DAY_PERIOD_ICONS[observed_code]
+                if description == rain_label:
+                    return weather_icon('🌧️', rain_label, rain_asset), rain_label, source
             if not night and code in (0, 1, 2, 3):
                 icon, label = day_sky_icon(code, description, sunshine=conditions.get('sun', 0))
                 return icon, label, source
@@ -198,7 +202,7 @@ def local_banner_sky(conditions, observation, condition_hour, night):
 
 
 def hero(target, location, heading, row, conditions, observation, condition_hour, *,
-         reves_sky=None, night=False, background='day'):
+         reves_sky=None, night=False, background='day', rain_totals=None):
     icon, condition, source = reves_sky or local_banner_sky(conditions, observation, condition_hour, night)
     if not icon.startswith('<span class="weather-icon"'):
         icon = weather_icon(icon, condition)
@@ -217,13 +221,28 @@ def hero(target, location, heading, row, conditions, observation, condition_hour
     feel_note = ''
     if feel_source and not feel_source.startswith('Estimation'):
         feel_note = f'<div class="sub">{html.escape(feel_source)}</div>'
+    rain_note = ''
+    if rain_totals:
+        rain_time, totals = rain_totals
+        entries = []
+        for label, amount, partial in totals:
+            value = '—' if amount is None else measure(amount, ' mm', 1)
+            if amount is not None and partial:
+                value += ' (partiel)'
+            entries.append(f'<span style="display:inline-block">{html.escape(label)} <strong>{value}</strong></span>')
+        rain_note = (
+            '<div style="border-top:1px solid #ffffff50;margin-top:12px;padding-top:8px">'
+            f'<div class="sub">Pluie à Rèves · {rain_time:%H:%M}</div>'
+            '<div style="display:flex;flex-wrap:wrap;gap:4px 12px;font-size:0.9rem">'
+            + ''.join(entries) + '</div></div>'
+        )
     target.markdown(f'''<div class="hero hero-{background}"><h1>Météo</h1>
     <div class="hero-location">{html.escape(location)}</div>
     <div class="sub">© 2026 David Vergucht</div>
     {heading_note}
     <div class="forecast-current"><div><div class="forecast-temperature">{temp}</div>
     <div class="forecast-feel">Ressenti {feel}{feel_note}</div><div class="forecast-condition">{html.escape(condition)}</div></div>{icon}</div>
-    {sky_note}</div>''', unsafe_allow_html=True)
+    {sky_note}{rain_note}</div>''', unsafe_allow_html=True)
     return icon
 
 

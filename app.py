@@ -18,7 +18,7 @@ from weekly import (confirmed_fog_hours, day_cloud_condition, ensemble, fog_leve
                     render_charts, render_day, render_summary)
 from localities import DEFAULT_LOCALITY, search_localities
 from observations import (belgian_reports, charleroi_feel, closest_temperature,
-                          nearby_observation, network_readings, reves_reading)
+                          nearby_observation, network_readings, reves_rain_totals, reves_reading)
 from reves_sky import REVES_COORDINATES, reves_banner_sky
 from solar_display import daylight_times, sky_background
 from satellite import satellite_sky
@@ -762,7 +762,9 @@ def render_live_hero(current_time):
                           hour_index).iloc[0]
     render_forecast_hero(st, locality.name, heading, values, conditions, observation, sky_hour,
                          reves_sky=reves_sky, night=not sunrise <= current_time < sunset,
-                         background=sky_background(current_time, sunrise, sunset))
+                         background=sky_background(current_time, sunrise, sunset),
+                         rain_totals=reves_rain_totals(current_time.tz_convert('UTC').floor('10min'))
+                         if is_reves_area else None)
 
 first_day = now.normalize()
 days = pd.date_range(first_day, periods=7, freq='D')

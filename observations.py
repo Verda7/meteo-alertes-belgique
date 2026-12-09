@@ -36,6 +36,11 @@ def observed_weather(report):
         (r'BR', 45, 'Brume'),
     ):
         if re.search(pattern, phenomena):
+            if code == 61 and report.get('icaoId') == 'EBCI':
+                rain_groups = re.findall(r'(?<!\S)([+-]?)(?:SH)?RA(?!\S)', phenomena)
+                if rain_groups:
+                    rain_levels = {'-': (61, 'Pluie faible'), '': (63, 'Pluie modérée'), '+': (65, 'Pluie forte')}
+                    return max(rain_levels[sign] for sign in rain_groups)
             return code, description
     if not phenomena:
         code = {
@@ -144,6 +149,51 @@ def reves_reading():
     except (requests.RequestException, KeyError, TypeError, ValueError, OverflowError):
         pass
     return None
+
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def reves_rain_totals(until):
+    """Sum the station’s published ten-minute intervals, timestamped at their end."""
+    step = pd.Timedelta(minutes=10)
+    midnight = until.tz_convert('Europe/Brussels').normalize()
+    start = min(midnight, until - pd.Timedelta(minutes=70))
+    try:
+        response = requests.post(
+            'https://meteo-be.net/api/graphql',
+            json={
+                'query': 'query ($start: Date!, $end: Date!) { batch(slug: "reves", '
+                         'fields: [rain_amount], fromDate: $start, toDate: $end) }',
+                'variables': {'start': start.isoformat(), 'end': until.isoformat()},
+            },
+            timeout=5,
+        )
+        response.raise_for_status()
+        rows = response.json()['data']['batch']
+    except (requests.RequestException, KeyError, TypeError, ValueError):
+        return None
+
+    amounts = {}
+    for timestamp, amount in rows or []:
+        try:
+            timestamp = pd.Timestamp(timestamp, unit='s', tz='UTC')
+            amount = float(amount)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if start <= timestamp <= until and timestamp == timestamp.floor('10min') and isfinite(amount) and amount >= 0:
+            amounts[timestamp] = amount
+    if not amounts:
+        return None
+    latest = max(amounts)
+    if until - latest >= 2 * step:
+        return None
+
+    totals = []
+    for label, boundary in (('10 min', latest - step), ('1 h', latest - 6 * step), ('Depuis minuit', midnight)):
+        values = [amount for timestamp, amount in amounts.items() if boundary < timestamp <= latest]
+        expected = (latest - boundary) // step
+        totals.append((label, sum(values) if values else None, len(values) < expected))
+    return latest.tz_convert('Europe/Brussels'), totals
 
 
 def distance_km(latitude, longitude, station_lat, station_lon):
