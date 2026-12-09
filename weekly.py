@@ -231,7 +231,7 @@ def hero(target, location, heading, row, conditions, observation, condition_hour
         rain_note = (
             '<div style="border-top:1px solid #ffffff50;margin-top:12px;padding-top:8px">'
             f'<div class="sub">Relevés de pluie · {rain_time:%H:%M}</div>'
-            '<div style="display:flex;flex-wrap:wrap;gap:4px 12px;font-size:0.9rem">'
+            '<div style="display:flex;flex-wrap:nowrap;white-space:nowrap;overflow-x:auto;justify-content:space-between;gap:clamp(4px,1.3vw,12px);font-size:clamp(9px,2.85vw,0.9rem)">'
             + ''.join(entries) + '</div></div>'
         )
     target.markdown(f'''<div class="hero hero-{background}"><h1>Météo</h1>
