@@ -234,13 +234,16 @@ def hero(target, location, heading, row, conditions, observation, condition_hour
         # Fit the four groups to the banner width, allowing for wider totals.
         font_size = 96.5 / (38 + 0.75 * extra_digits)
         rain_note = (
-            '<style>@media(max-width:520px){.hero .rain-values{margin-inline-end:-14px;--rain-gap:0.65cqi;--rain-scale:1.04;--rain-max-font:12.5px}}</style>'
+            '<style>.hero .rain-heading{font-size:16px}'
+            '@media(max-width:520px){.hero .rain-heading{font-size:14px}'
+            '.hero .rain-values{margin-inline-end:-14px;--rain-gap:0.3cqi;'
+            '--rain-scale:1.065;--rain-max-font:13px}}</style>'
             '<div style="border-top:1px solid #ffffff50;margin-top:12px;padding-top:8px">'
-            f'<div class="sub" style="font-size:13px">Relevés de pluie · {rain_time:%H:%M}</div>'
+            f'<div class="sub rain-heading">Relevés de pluie · {rain_time:%H:%M}</div>'
             '<div class="rain-values" style="container-type:inline-size">'
             '<div style="display:flex;justify-content:flex-start;flex-wrap:nowrap;white-space:nowrap;'
-            'gap:4px;gap:min(10px,var(--rain-gap,1.25cqi));font-size:min(var(--rain-max-font,0.9rem),calc(2.2vw * var(--rain-scale,1)));'
-            f'font-size:min(var(--rain-max-font,0.9rem),calc({font_size:.3f}cqi * var(--rain-scale,1)))">'
+            'gap:4px;gap:min(10px,var(--rain-gap,0.9cqi));font-size:min(var(--rain-max-font,15px),calc(2.2vw * var(--rain-scale,1.045)));'
+            f'font-size:min(var(--rain-max-font,15px),calc({font_size:.3f}cqi * var(--rain-scale,1.045)))">'
             + ''.join(entries) + '</div></div></div>'
         )
     target.markdown(f'''<div class="hero hero-{background}"><h1>Météo</h1>
