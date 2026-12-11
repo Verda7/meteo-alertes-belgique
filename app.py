@@ -114,6 +114,12 @@ CSS = '''
 .weather-with-sun{position:relative;display:block;width:100%;height:100%;line-height:1}
 .weather-with-sun img.sun-badge{position:absolute;width:52%;height:52%;top:0;left:0}
 .weather-with-sun .precipitation-symbol{position:absolute;width:86%;height:86%;bottom:0;right:0;font-size:.86em}
+.partly-cloudy .partly-cloudy-cloud{position:absolute;left:4%;bottom:16%;width:92%;height:34%;
+    background:#e8f0fb;border-radius:999px}
+.partly-cloudy-cloud::before,.partly-cloudy-cloud::after{content:"";position:absolute;bottom:0;
+    background:inherit;border-radius:50%}
+.partly-cloudy-cloud::before{left:23%;width:49%;height:174%}
+.partly-cloudy-cloud::after{right:3%;width:40%;height:122%}
 .snow-with-sun{position:relative;display:block;width:100%;height:100%;line-height:1}
 .snow-with-sun img{position:absolute;top:7%;left:0;width:52%;height:52%}
 .snow-with-sun .snow-cloud{position:absolute;top:34%;right:0;font-size:calc(var(--icon-size) * .68);line-height:1}
@@ -132,7 +138,7 @@ CSS = '''
 .day-period strong{font-size:clamp(10px,3.1vw,15px)}
 .day-period .period-date{font-size:.76rem;color:#dbeaff}
 .day-period .weather-icon{--icon-size:clamp(28px,9vw,42px)}
-.day-period .weather-with-sun img.sun-badge{top:12%;left:8%}
+.day-period .weather-with-sun img.sun-badge,.partly-cloudy img.sun-badge{top:12%;left:8%}
 .day-period .period-temperature,.day-period .period-feel{font-size:.86rem;line-height:1.35;color:#e2e8fa}
 .day-period .period-temperature b{display:block;color:#fff;font-size:1.12rem;font-variant-numeric:tabular-nums}
 @media(max-width:520px){.day-periods{grid-template-columns:repeat(2,minmax(0,1fr))}}

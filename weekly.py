@@ -112,7 +112,8 @@ def weather_icon(symbol, label, asset=None, *, with_sun=False, faint_sun=False):
     title = html.escape(label)
     partly_cloudy = asset == 'partiellement_nuageux'
     if partly_cloudy:
-        asset = 'tres_nuageux'
+        asset = None
+        symbol = '<span class="partly-cloudy-cloud"></span>'
     if label == FREEZING_LABEL:
         asset = 'precipitations_verglacantes'
         # Keep the banner usable if the separate PNG has not been deployed.
@@ -129,8 +130,9 @@ def weather_icon(symbol, label, asset=None, *, with_sun=False, faint_sun=False):
             symbol = f'<img src="data:image/png;base64,{artwork}" alt="">'
     if with_sun or partly_cloudy:
         sun = station_icon('ciel_clair')
+        icon_class = 'weather-with-sun partly-cloudy' if partly_cloudy else 'weather-with-sun'
         symbol = (
-            '<span class="weather-with-sun" aria-hidden="true">'
+            f'<span class="{icon_class}" aria-hidden="true">'
             f'<img class="sun-badge" src="data:image/png;base64,{sun}" alt="">'
             f'<span class="precipitation-symbol">{symbol}</span></span>'
         )
