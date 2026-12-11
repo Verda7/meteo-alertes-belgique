@@ -304,7 +304,22 @@ DAY_PERIOD_ICONS = {
 DAY_RAIN_CODES = (51, 53, 55, 61, 63, 65, 80, 81, 82)
 
 
-def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representative=False, station_style=False, full_period=False):
+def models_agree_on_clear_spells(frames, start, end):
+    hourly_codes = []
+    for frame in frames:
+        period = frame.loc[frame['time'].ge(start) & frame['time'].lt(end), ['time', 'code']]
+        hourly_codes.append(period.drop_duplicates('time').set_index('time')['code'])
+    if not hourly_codes:
+        return False
+    codes = pd.concat(hourly_codes, axis=1)
+    available = codes.count(axis=1)
+    clear_votes = codes.isin((0, 1, 2)).sum(axis=1)
+    majority_hours = available.ge(2) & (2 * clear_votes > available)
+    return majority_hours.sum() >= 2
+
+
+def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representative=False,
+                        station_style=False, full_period=False, model_frames=()):
     fog_count = 0 if fog is None else ((fog >= start) & (fog < end)).sum()
     if fog_count and (not representative or 2 * fog_count >= (end - start) / pd.Timedelta(hours=1)):
         return fog_icon()
@@ -323,17 +338,20 @@ def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representati
     code = codes.iloc[-1] if not codes.empty else float('nan')
     if not night and not station_style:
         sunshine = sunshine_seconds(hours, lit_start, lit_end)
-        clear_spells = full_period and sunshine >= 30 * 60
+        model_agreement = full_period and models_agree_on_clear_spells(model_frames, lit_start, lit_end)
+        clear_spells = full_period and (sunshine >= 30 * 60 or model_agreement)
         dry_codes = (0, 1, 2, 3)
         if clear_spells and (code in dry_codes or code in DAY_RAIN_CODES):
             rain_codes = weather_codes[weather_codes.isin(DAY_RAIN_CODES)].mode()
-            if not rain_codes.empty and weather_codes.isin(dry_codes).any():
+            if not rain_codes.empty and (model_agreement or weather_codes.isin(dry_codes).any()):
                 rain_code = code if code in DAY_RAIN_CODES else rain_codes.iloc[-1]
                 asset, label = DAY_PERIOD_ICONS[rain_code]
                 return weather_icon('🌦️', label, asset, with_sun=True)
         if pd.isna(code) or code in dry_codes:
             daylight_sample = sample.loc[(sample.index >= lit_start) & (sample.index < lit_end)] if full_period else sample
             cloud = daylight_sample.get('cloud', pd.Series(dtype=float)).mean()
+            if model_agreement and pd.isna(cloud):
+                return day_sky_icon(2, 'Partiellement nuageux')[0]
             if pd.notna(cloud):
                 sky_code, label = day_cloud_condition(cloud)
                 if clear_spells and sky_code == 3:
@@ -463,7 +481,7 @@ def render_day(week, now, latitude, longitude, frames, *, night_models=(), perio
             icon = fog_icon()
         else:
             icon = period_summary_icon(week, start, end, sunrise, sunset, fog,
-                                       representative=True, full_period=True)
+                                       representative=True, full_period=True, model_frames=frames)
         if label == 'Nuit':
             previous_evening = start - pd.DateOffset(days=1)
             date_label = f'<span class="period-date">{previous_evening:%d/%m} → {start:%d/%m}</span>'
