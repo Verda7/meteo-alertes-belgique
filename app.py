@@ -132,6 +132,7 @@ CSS = '''
 .day-period strong{font-size:clamp(10px,3.1vw,15px)}
 .day-period .period-date{font-size:.76rem;color:#dbeaff}
 .day-period .weather-icon{--icon-size:clamp(28px,9vw,42px)}
+.day-period .weather-with-sun img.sun-badge{top:12%;left:8%}
 .day-period .period-temperature,.day-period .period-feel{font-size:.86rem;line-height:1.35;color:#e2e8fa}
 .day-period .period-temperature b{display:block;color:#fff;font-size:1.12rem;font-variant-numeric:tabular-nums}
 @media(max-width:520px){.day-periods{grid-template-columns:repeat(2,minmax(0,1fr))}}
