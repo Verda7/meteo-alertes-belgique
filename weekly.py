@@ -323,7 +323,7 @@ def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representati
     code = codes.iloc[-1] if not codes.empty else float('nan')
     if not night and not station_style:
         sunshine = sunshine_seconds(hours, lit_start, lit_end)
-        clear_spells = full_period and sunshine >= 45 * 60
+        clear_spells = full_period and sunshine >= 30 * 60
         dry_codes = (0, 1, 2, 3)
         if clear_spells and (code in dry_codes or code in DAY_RAIN_CODES):
             rain_codes = weather_codes[weather_codes.isin(DAY_RAIN_CODES)].mode()
