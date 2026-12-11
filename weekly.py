@@ -301,6 +301,7 @@ DAY_PERIOD_ICONS = {
     96: ('orage', 'Orage avec grêle'),
     99: ('orage', 'Orage avec grêle'),
 }
+DAY_RAIN_CODES = (51, 53, 55, 61, 63, 65, 80, 81, 82)
 
 
 def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representative=False, station_style=False, full_period=False):
@@ -320,12 +321,24 @@ def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representati
         weather_codes = weather_codes[~weather_codes.isin([45, 48])]
     codes = weather_codes.mode()
     code = codes.iloc[-1] if not codes.empty else float('nan')
-    if not night and not station_style and (pd.isna(code) or code in (0, 1, 2, 3)):
-        cloud = sample.get('cloud', pd.Series(dtype=float)).mean()
-        if pd.notna(cloud):
-            sunshine = sunshine_seconds(hours, lit_start, lit_end)
-            icon, _ = day_sky_icon(*day_cloud_condition(cloud), sunshine=sunshine)
-            return icon
+    if not night and not station_style:
+        sunshine = sunshine_seconds(hours, lit_start, lit_end)
+        clear_spells = full_period and sunshine >= 45 * 60
+        dry_codes = (0, 1, 2, 3)
+        if clear_spells and (code in dry_codes or code in DAY_RAIN_CODES):
+            rain_codes = weather_codes[weather_codes.isin(DAY_RAIN_CODES)].mode()
+            if not rain_codes.empty and weather_codes.isin(dry_codes).any():
+                rain_code = code if code in DAY_RAIN_CODES else rain_codes.iloc[-1]
+                asset, label = DAY_PERIOD_ICONS[rain_code]
+                return weather_icon('🌦️', label, asset, with_sun=True)
+        if pd.isna(code) or code in dry_codes:
+            daylight_sample = sample.loc[(sample.index >= lit_start) & (sample.index < lit_end)] if full_period else sample
+            cloud = daylight_sample.get('cloud', pd.Series(dtype=float)).mean()
+            if pd.notna(cloud):
+                sky_code, label = day_cloud_condition(cloud)
+                if clear_spells and sky_code == 3:
+                    sky_code, label = 2, 'Partiellement nuageux'
+                return day_sky_icon(sky_code, label, sunshine=sunshine)[0]
     if night and not station_style and (pd.isna(code) or code in (0, 1, 2, 3)):
         cloud = sample.get('cloud', pd.Series(dtype=float)).mean()
         if pd.notna(cloud) and day_cloud_condition(cloud)[1] == 'Couvert':
