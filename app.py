@@ -415,7 +415,7 @@ def number(x):
     except (TypeError,ValueError):return None
 
 
-@st.cache_data(ttl=600,show_spinner=False)
+@st.cache_data(ttl=30 * 60,show_spinner=False)
 def open_model(endpoint, model, latitude, longitude, *, temperature_fields_only=False):
     url=f'https://api.open-meteo.com/v1/{endpoint}'
     base={'latitude':latitude,'longitude':longitude,'timezone':'Europe/Brussels','timeformat':'unixtime',
