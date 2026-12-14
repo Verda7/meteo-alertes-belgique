@@ -362,8 +362,7 @@ def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representati
         if weather_codes.isin(DAY_RAIN_CODES).any() or any(
             model_forecasts_rain(frame, start, end) for frame in model_frames
         ):
-            icon = weather_icon('🌦️', 'Pluie possible', 'pluie_faible', with_sun=clear_spells)
-            return f'{icon}<span class="period-feel">Pluie possible</span>'
+            return weather_icon('🌦️', 'Risque de pluie', 'pluie_faible', with_sun=clear_spells)
     if not night and not station_style:
         if clear_spells and code in DAY_RAIN_CODES:
             rain_codes = weather_codes[weather_codes.isin(DAY_RAIN_CODES)].mode()
