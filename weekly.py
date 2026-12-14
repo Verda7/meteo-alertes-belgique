@@ -210,7 +210,9 @@ def local_banner_sky(conditions, observation, condition_hour, night):
 def hero(target, location, heading, row, conditions, observation, condition_hour, *,
          reves_sky=None, night=False, background='day', rain_totals=None):
     icon, condition, source = reves_sky or local_banner_sky(conditions, observation, condition_hour, night)
-    if not icon.startswith('<span class="weather-icon"'):
+    if condition == 'Pluie faible':
+        icon = weather_icon('🌧️', condition, 'pluie_faible')
+    elif not icon.startswith('<span class="weather-icon"'):
         icon = weather_icon(icon, condition)
     if condition == FREEZING_LABEL:
         condition = 'Précipitations pouvant être verglaçantes'
@@ -324,6 +326,14 @@ def models_agree_on_clear_spells(frames, start, end):
     return majority_hours.sum() >= 2
 
 
+def model_forecasts_rain(frame, start, end):
+    hours = frame.loc[frame['time'].gt(start) & frame['time'].le(end)]
+    liquid = hours.reindex(columns=['liquid', 'showers']).sum(axis=1, min_count=1)
+    return liquid.ge(0.1).any() or (
+        hours['code'].isin(DAY_RAIN_CODES) & hours['rain'].ge(0.1)
+    ).any()
+
+
 def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representative=False,
                         station_style=False, full_period=False, model_frames=()):
     fog_count = 0 if fog is None else ((fog >= start) & (fog < end)).sum()
@@ -342,12 +352,20 @@ def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representati
         weather_codes = weather_codes[~weather_codes.isin([45, 48])]
     codes = weather_codes.mode()
     code = codes.iloc[-1] if not codes.empty else float('nan')
+    dry_codes = (0, 1, 2, 3)
+    clear_spells = False
     if not night and not station_style:
         sunshine = sunshine_seconds(hours, lit_start, lit_end)
         model_agreement = full_period and models_agree_on_clear_spells(model_frames, lit_start, lit_end)
         clear_spells = full_period and (sunshine >= 30 * 60 or model_agreement)
-        dry_codes = (0, 1, 2, 3)
-        if clear_spells and (code in dry_codes or code in DAY_RAIN_CODES):
+    if full_period and not station_style and (pd.isna(code) or code in dry_codes):
+        if weather_codes.isin(DAY_RAIN_CODES).any() or any(
+            model_forecasts_rain(frame, start, end) for frame in model_frames
+        ):
+            icon = weather_icon('🌦️', 'Pluie possible', 'pluie_faible', with_sun=clear_spells)
+            return f'{icon}<span class="period-feel">Pluie possible</span>'
+    if not night and not station_style:
+        if clear_spells and code in DAY_RAIN_CODES:
             rain_codes = weather_codes[weather_codes.isin(DAY_RAIN_CODES)].mode()
             if not rain_codes.empty and (model_agreement or weather_codes.isin(dry_codes).any()):
                 rain_code = code if code in DAY_RAIN_CODES else rain_codes.iloc[-1]
