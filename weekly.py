@@ -220,7 +220,9 @@ def hero(target, location, heading, row, conditions, observation, condition_hour
     temp = measure(row.get('temp', float('nan')), ' °C', 1)
     feel = measure(row.get('feel', float('nan')), ' °C', 1)
     sky_note = ''
-    if source and source != 'Webcam de Rèves' and not source.startswith(('Observé à EBCI', 'Estimation')):
+    if night and source.startswith('Estimation'):
+        sky_note = '<div class="sub">Ciel estimé par les modèles</div>'
+    elif source and source != 'Webcam de Rèves' and not source.startswith(('Observé à EBCI', 'Estimation')):
         sky_note = f'<div class="sub">{html.escape(source)}</div>'
     heading_note = ''
     if heading and not heading.startswith('Estimation'):

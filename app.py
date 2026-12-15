@@ -705,15 +705,11 @@ def render_live_hero(current_time):
             if webcam_sky is not None:
                 return webcam_sky
         satellite = satellite_sky(latitude, longitude, current_time, night=sky_night)
-        if sky_night and satellite is not None:
-            return satellite
+        if sky_night:
+            return satellite if satellite is not None else observation
         selected = satellite or use_nearby_sky(observation, conditions)
         cloud = conditions.get('cloud', float('nan'))
-        if sky_night and selected and selected[0] in (0, 1, 2, 3) and pd.notna(cloud):
-            code, label = day_cloud_condition(cloud)
-            if label == 'Couvert' and (selected[0] < 3 or selected[1] == 'Très nuageux'):
-                return code, label, 'Estimation des modèles locaux'
-        if not sky_night and pd.notna(cloud):
+        if pd.notna(cloud):
             code, label = day_cloud_condition(cloud)
             if satellite:
                 if satellite[0] >= 2 or code < 2:
