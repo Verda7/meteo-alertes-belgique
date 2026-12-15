@@ -705,6 +705,8 @@ def render_live_hero(current_time):
             if webcam_sky is not None:
                 return webcam_sky
         satellite = satellite_sky(latitude, longitude, current_time, night=sky_night)
+        if sky_night and satellite is not None:
+            return satellite
         selected = satellite or use_nearby_sky(observation, conditions)
         cloud = conditions.get('cloud', float('nan'))
         if sky_night and selected and selected[0] in (0, 1, 2, 3) and pd.notna(cloud):
