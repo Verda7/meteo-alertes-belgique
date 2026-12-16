@@ -975,9 +975,6 @@ with irm_tab:
 
 with public_tab:
     st.subheader('Bulletin d’avertissements')
-    if locality.irm_zone:
-        st.caption(f'Zone IRM de la localité · {locality.irm_zone}')
-    st.caption('Vigilance locale calculée à partir des modèles.')
     public_text = make_public_bulletin(alerts, start, end, locality.name)
     if not any(not frame.empty for frame in datasets.values()):
         st.info('Données insuffisantes pour préparer le bulletin.')
@@ -992,8 +989,6 @@ with public_tab:
                 f'<div class="bulletin-body">{html.escape(place)}<br><br>{html.escape(body)}</div>',
                 unsafe_allow_html=True,
             )
-        st.download_button('Télécharger le bulletin public (.txt)', data=public_text,
-                           file_name='bulletin_avertissements.txt', mime='text/plain')
 
 
 st.markdown('<div class="note" style="text-align:center;margin-top:30px;padding-top:17px;border-top:1px solid #8b9aad33">Données météo : Open-Meteo. Modèles selon disponibilité.<br>© 2026 David Vergucht — Tous droits réservés.<br>Outil indicatif : ne remplace pas les avertissements officiels de l’IRM.</div>',unsafe_allow_html=True)

@@ -717,7 +717,9 @@ def render_charts(week, days):
                 continue
             if bars:
                 fig.add_bar(x=x, y=values, name=label, marker_color=color)
-                if field == 'liquid':
+                if field == 'sun':
+                    fig.update_traces(hovertemplate='%{y:.0f} min<extra>Soleil</extra>')
+                elif field == 'liquid':
                     fig.update_traces(
                         customdata=values.map(lambda value: measure(value, '', 1)),
                         hovertemplate='%{customdata} mm/h<extra>Pluie</extra>',
