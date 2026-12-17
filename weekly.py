@@ -534,7 +534,7 @@ def fog_levels(frame):
     values = frame.reindex(columns=['visibility', 'rh', 'temp', 'dew', 'lowcloud', 'code'])
     visibility = values['visibility']
     levels = pd.Series(0, index=frame.index, dtype=int)
-    for level, limit in enumerate((1000, 500, 200, 50), 1):
+    for level, limit in enumerate((300, 200, 50, 25), 1):
         levels = levels.mask(visibility.lt(limit), level)
     proxy = values['rh'].ge(97) & (values['temp'] - values['dew']).le(1) & values['lowcloud'].ge(70)
     return levels.mask(levels.eq(0) & (values['code'].isin([45, 48]) | (visibility.isna() & proxy)), 1)
