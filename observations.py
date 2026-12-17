@@ -54,7 +54,7 @@ def observed_weather(report):
     return None
 
 
-def nearby_observation(reports, latitude, longitude, now, *, include_distance=True):
+def nearby_observation(reports, latitude, longitude, now, *, include_distance=True, max_age_minutes=75):
     candidates = []
     for report in reports:
         try:
@@ -63,7 +63,7 @@ def nearby_observation(reports, latitude, longitude, now, *, include_distance=Tr
             station = report['icaoId']
         except (KeyError, TypeError, ValueError, OverflowError):
             continue
-        if pd.isna(observed_at) or not pd.Timedelta(0) <= now - observed_at <= pd.Timedelta(minutes=75):
+        if pd.isna(observed_at) or not pd.Timedelta(0) <= now - observed_at <= pd.Timedelta(minutes=max_age_minutes):
             continue
         distance = distance_km(latitude, longitude, lat, lon)
         if distance <= 15:

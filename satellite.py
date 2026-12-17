@@ -14,6 +14,7 @@ from weekly import day_cloud_condition
 WMS = 'https://view.eumetsat.int/geoserver/wms'
 LAYER = 'msg_fes:clm'
 MAX_IMAGE_AGE = timedelta(minutes=20)
+MAX_NIGHT_IMAGE_AGE = timedelta(minutes=30)
 # Palette de la légende WMS, valeurs approchées pour tolérer le rééchantillonnage.
 CLEAR_COLORS = ((0, 192, 0), (0, 0, 255))
 CLOUD_COLOR = (255, 255, 255)
@@ -23,7 +24,7 @@ CLOUD_COLOR = (255, 255, 255)
 def latest_cloud_image():
     try:
         response = requests.get(WMS, params={'service': 'WMS', 'version': '1.3.0',
-                                             'request': 'GetCapabilities'}, timeout=4)
+                                             'request': 'GetCapabilities', 'namespace': 'msg_fes'}, timeout=6)
         response.raise_for_status()
         for layer in ElementTree.fromstring(response.content).findall('.//{*}Layer'):
             if layer.findtext('{*}Name') != LAYER:
@@ -75,7 +76,7 @@ def local_cloud_fraction(latitude, longitude, timestamp):
             'bbox': ','.join(f'{value:.6f}' for value in bounds),
             'width': 33, 'height': 33, 'format': 'image/png', 'transparent': 'true',
             'time': timestamp.isoformat().replace('+00:00', 'Z'),
-        }, timeout=4)
+        }, timeout=6)
         response.raise_for_status()
         with Image.open(BytesIO(response.content), formats=['PNG']) as image:
             if image.size == (33, 33):
@@ -87,7 +88,8 @@ def local_cloud_fraction(latitude, longitude, timestamp):
 
 def satellite_sky(latitude, longitude, now, *, night):
     timestamp = latest_cloud_image()
-    if timestamp is None or not timedelta(0) <= now - timestamp <= MAX_IMAGE_AGE:
+    max_age = MAX_NIGHT_IMAGE_AGE if night else MAX_IMAGE_AGE
+    if timestamp is None or not timedelta(0) <= now - timestamp <= max_age:
         return None
     fraction = local_cloud_fraction(latitude, longitude, timestamp)
     if fraction is None:
@@ -95,7 +97,27 @@ def satellite_sky(latitude, longitude, now, *, night):
     if not night:
         code, description = day_cloud_condition(fraction * 100)
         return code, description, 'Satellite EUMETSAT'
-    code = sum(fraction >= limit for limit in (.10, .40, .70))
-    description = 'Très nuageux' if code == 3 and fraction < .90 else None
-    source = 'Satellite EUMETSAT'
+    code, description = day_cloud_condition(fraction * 100)
+    if code == 0:
+        description = 'Ciel serein'
+    source = f'Satellite EUMETSAT · {timestamp.astimezone(now.tzinfo):%H:%M}'
     return code, description, source
+
+
+def reves_night_sky(satellite, observation):
+    """Croise le masque de Rèves avec un relevé récent de l’aéroport de Charleroi."""
+    if not observation or observation[0] is None:
+        return satellite or observation
+
+    observed_code, observed_description, observed_source = observation
+    observed_at = observed_source.rsplit(' · ', 1)[-1]
+    if not satellite:
+        return observed_code, observed_description, f'Observation à Charleroi · {observed_at}'
+
+    code, description, source = satellite
+    if observed_code == code and (code != 3 or description == 'Couvert'):
+        return code, description, f'{source} · Accord avec Charleroi à {observed_at}'
+    if abs(observed_code - code) >= 2:
+        airport_sky = observed_description or ('ciel dégagé', 'peu nuageux', 'nuages présents', 'couvert')[observed_code]
+        return code, description, f'{source} · Charleroi à {observed_at} ({airport_sky})'
+    return satellite

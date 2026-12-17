@@ -21,7 +21,7 @@ from observations import (belgian_reports, charleroi_feel, closest_temperature,
                           nearby_observation, network_readings, reves_rain_totals, reves_reading)
 from reves_sky import REVES_COORDINATES, reves_banner_sky
 from solar_display import daylight_times, sky_background
-from satellite import satellite_sky
+from satellite import reves_night_sky, satellite_sky
 from webcam_sky import REVES_WEBCAM, reves_webcam_sky
 from official import COLORS as IRM_COLORS, COLOR_INDICATORS, ZONES, current_warnings, official_feed
 from xml.etree.ElementTree import ParseError
@@ -706,7 +706,7 @@ def render_live_hero(current_time):
                 return webcam_sky
         satellite = satellite_sky(latitude, longitude, current_time, night=sky_night)
         if sky_night:
-            return satellite if satellite is not None else observation
+            return reves_night_sky(satellite, observation) if is_reves_area else satellite or observation
         selected = satellite or use_nearby_sky(observation, conditions)
         cloud = conditions.get('cloud', float('nan'))
         if pd.notna(cloud):
@@ -732,6 +732,7 @@ def render_live_hero(current_time):
         reves_observation = nearby_observation(
             [report for report in reports if report.get('icaoId') == 'EBCI'],
             *REVES_COORDINATES, current_time, include_distance=False,
+            max_age_minutes=45 if sky_night else 75,
         )
         reves_observation = best_sky(reves_observation)
         reves_sky = reves_banner_sky(reves_observation, current_time, sky_hour, conditions)
