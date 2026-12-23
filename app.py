@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import requests
 import streamlit as st
-from streamlit.components.v1 import iframe
+from streamlit.components.v1 import html as component_html, iframe
 from streamlit_searchbox import st_searchbox
 from weekly import (confirmed_fog_hours, day_cloud_condition, ensemble, fog_levels, hero as render_forecast_hero,
                     render_charts, render_day, render_summary)
@@ -345,6 +345,38 @@ LIGHT_THEME_CSS = '''
 '''
 
 st.set_page_config(page_title='Météo Alertes | Belgique',page_icon='⚠️',layout='wide')
+
+# Streamlit Cloud places these two badges outside the app frame.
+component_html(r"""
+<script>
+(() => {
+    try {
+        const page = window.top;
+        if (page === window.parent ||
+            page.location.origin !== "https://meteo-alertes-belgique-h4pxwbhn7tckec6w9f34z5.streamlit.app") {
+            return;
+        }
+
+        const doc = page.document;
+        const id = "meteo-hide-streamlit-badges";
+        if (doc.getElementById(id)) return;
+
+        const style = doc.createElement("style");
+        style.id = id;
+        style.textContent = `
+            a[href="https://streamlit.io/cloud"][class*="_viewerBadge_"],
+            div[class*="_profilePreview_"]:has(> a[href="https://share.streamlit.io/user/verda7"]) {
+                display: none !important;
+            }
+        `;
+        doc.head.appendChild(style);
+    } catch (error) {
+        if (error.name !== "SecurityError") throw error;
+    }
+})();
+</script>
+""", height=0, width=0)
+
 if 'light_background' not in st.session_state:
     st.session_state.light_background = False
 st.markdown(CSS + (LIGHT_THEME_CSS if st.session_state.light_background else ''), unsafe_allow_html=True)
