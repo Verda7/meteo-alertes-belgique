@@ -258,7 +258,6 @@ CSS = '''
 .day-alert-chip--1,.day-alert-chip--2 {background:#ffe019;color:#171608}
 .day-alert-chip--3 {background:#ff982e;color:#281707}
 .day-alert-chip--4 {background:#ff777b;color:#2d1014}
-.day-alert-level {font-size:11px;font-weight:650;opacity:.86}
 .st-key-day_settings [data-testid="stExpander"] {margin:2px 0 0}
 .st-key-day_settings [data-testid="stExpander"] details {
     border:1px solid rgba(135,153,176,.32);border-radius:11px;
@@ -953,8 +952,9 @@ def day_alert_markup(peaks):
     max_severity = max(severity for _, _, severity in active)
     title = 'Risque à surveiller' if len(active) == 1 else 'Risques à surveiller'
     chips = ''.join(
-        f'<span class="day-alert-chip day-alert-chip--{severity}">'
-        f'{html.escape(label)} <span class="day-alert-level">({html.escape(level)})</span></span>'
+        f'<span class="day-alert-chip day-alert-chip--{severity}" '
+        f'aria-label="{html.escape(label + " : " + level, quote=True)}">'
+        f'{html.escape(label)}</span>'
         for label, level, severity in active
     )
     role = 'alert' if max_severity >= 3 else 'status'
