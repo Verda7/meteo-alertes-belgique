@@ -3,11 +3,14 @@ Application Streamlit de surveillance météorologique locale.
 """
 from __future__ import annotations
 import html
+import logging
 import math
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from inspect import signature
 from pathlib import Path
+from threading import Lock
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 import pandas as pd
@@ -524,7 +527,52 @@ def number(x):
     except (TypeError,ValueError):return None
 
 
-@st.cache_data(ttl=30 * 60,show_spinner=False)
+FORECAST_REFRESH = timedelta(hours=1)
+FORECAST_RETRY = timedelta(minutes=5)
+FORECAST_MAX_AGE = timedelta(hours=6)
+FORECAST_LOG = logging.getLogger(__name__)
+
+
+class ForecastQuotaExceeded(Exception):
+    """Stop the remaining Open-Meteo requests after a quota response."""
+
+
+@st.cache_resource
+def forecast_quota():
+    return Lock(), {'resume_at': datetime.min.replace(tzinfo=timezone.utc)}
+
+
+def quota_resume_at():
+    lock, quota = forecast_quota()
+    with lock:
+        return quota['resume_at']
+
+
+def pause_forecasts(retry_after):
+    now = datetime.now(timezone.utc)
+    resume_at = now + FORECAST_RETRY
+    if retry_after:
+        try:
+            if retry_after.isdecimal():
+                resume_at = now + timedelta(seconds=int(retry_after))
+            else:
+                resume_at = parsedate_to_datetime(retry_after)
+                if resume_at.tzinfo is None:
+                    resume_at = resume_at.replace(tzinfo=timezone.utc)
+            resume_at = max(resume_at, now + timedelta(minutes=1))
+        except (ValueError, TypeError, OverflowError):
+            resume_at = now + FORECAST_RETRY
+    lock, quota = forecast_quota()
+    with lock:
+        quota['resume_at'] = max(quota['resume_at'], resume_at)
+    FORECAST_LOG.warning('Open-Meteo HTTP 429. Reprise au plus tôt à %s.', resume_at.isoformat())
+
+
+@st.cache_resource(max_entries=128)
+def forecast_cache(latitude, longitude):
+    return Lock(), {'models': {}, 'next_attempt': datetime.min.replace(tzinfo=timezone.utc)}
+
+
 def open_model(endpoint, model, latitude, longitude, *, temperature_fields_only=False):
     url=f'https://api.open-meteo.com/v1/{endpoint}'
     base={'latitude':latitude,'longitude':longitude,'timezone':'Europe/Brussels','timeformat':'unixtime',
@@ -539,9 +587,21 @@ def open_model(endpoint, model, latitude, longitude, *, temperature_fields_only=
         groups = [['temperature_2m', 'apparent_temperature'], ['temperature_2m']]
     reasons=[]
     for group in groups:
+        if quota_resume_at() > datetime.now(timezone.utc):
+            raise ForecastQuotaExceeded
         try:
-            response=requests.get(url,params={**base,'hourly':','.join(group)},timeout=10)
-            data=response.json()
+            response = requests.get(url, params={**base, 'hourly': ','.join(group)}, timeout=10)
+        except requests.RequestException as exc:
+            raise ValueError(f'Connexion Open-Meteo : {type(exc).__name__}') from exc
+        if response.status_code == 429:
+            pause_forecasts(response.headers.get('Retry-After'))
+            raise ForecastQuotaExceeded
+        if response.status_code not in (200, 400):
+            raise ValueError(f'Open-Meteo HTTP {response.status_code}')
+        try:
+            data = response.json()
+            if not isinstance(data, dict):
+                raise ValueError('Réponse Open-Meteo inattendue')
             if response.status_code!=200 or data.get('error'):
                 reasons.append(str(data.get('reason',f'HTTP {response.status_code}'))[:130]);continue
             hourly=data.get('hourly') or {}
@@ -552,10 +612,71 @@ def open_model(endpoint, model, latitude, longitude, *, temperature_fields_only=
             for api,field in PARAMS.items():
                 values=hourly.get(api)
                 df[field]=pd.to_numeric(pd.Series(values),errors='coerce') if isinstance(values,list) and len(values)==len(dates) else float('nan')
-            return df.dropna(subset=['time']).sort_values('time').reset_index(drop=True)
-        except (requests.RequestException,ValueError,TypeError) as exc:reasons.append(str(exc)[:130])
+            frame = df.dropna(subset=['time']).sort_values('time').reset_index(drop=True)
+            if frame['temp'].notna().any():
+                return frame
+            reasons.append('Aucune température horaire exploitable')
+        except (ValueError, TypeError) as exc:
+            raise ValueError('Réponse Open-Meteo illisible') from exc
     raise ValueError(' / '.join(dict.fromkeys(reasons))[:260])
 
+
+
+def locality_forecasts(latitude, longitude, reference_hour):
+    lock, cache = forecast_cache(latitude, longitude)
+    with lock:
+        now = datetime.now(timezone.utc)
+        models = cache['models']
+        due = max(cache['next_attempt'], quota_resume_at())
+        if now >= due:
+            sources = [(name, endpoint, model, False) for name, (endpoint, model) in MODELS.items()]
+            sources.append(('ALADIN', 'forecast', 'chmi_aladin_central_europe_2km', True))
+            for name, endpoint, model, temperature_only in sources:
+                previous = models.get(name)
+                if previous is not None and now - previous[1] < FORECAST_REFRESH:
+                    continue
+                try:
+                    frame = open_model(endpoint, model, latitude, longitude,
+                                       temperature_fields_only=temperature_only)
+                except ForecastQuotaExceeded:
+                    break
+                except ValueError as exc:
+                    FORECAST_LOG.warning('Prévisions Open-Meteo indisponibles pour %s : %s', model, exc)
+                else:
+                    models[name] = (frame, datetime.now(timezone.utc))
+            cache['next_attempt'] = datetime.now(timezone.utc) + FORECAST_RETRY
+
+        now = datetime.now(timezone.utc)
+        usable = {
+            name: (frame, received_at)
+            for name, (frame, received_at) in models.items()
+            if now - received_at < FORECAST_MAX_AGE
+            and (frame.loc[frame['temp'].notna(), 'time'] >= reference_hour).any()
+        }
+        fresh = {
+            name: frame for name, (frame, received_at) in usable.items()
+            if now - received_at < FORECAST_REFRESH
+        }
+        display = dict(fresh)
+        if not any(name in fresh for name in WEEKLY_MODELS):
+            display.update({name: frame for name, (frame, _) in usable.items()})
+        saved_at = [
+            received_at for name, (_, received_at) in usable.items()
+            if name in display and name not in fresh and name in WEEKLY_MODELS
+        ]
+        due = min(
+            (received_at + FORECAST_REFRESH for name, (_, received_at) in usable.items() if name in fresh),
+            default=cache['next_attempt'],
+        )
+        expected_count = len(MODELS) + 1
+        if len(fresh) < expected_count:
+            due = min(due, cache['next_attempt'])
+        # Refresh the display at expiry even if the quota prevents a network request.
+        if saved_at:
+            due = min(max(due, quota_resume_at()), min(saved_at) + FORECAST_MAX_AGE)
+        else:
+            due = max(due, quota_resume_at())
+        return fresh, display, min(saved_at, default=None), due
 
 def subset(df,start,end):
     return df.loc[(df.time>=start)&(df.time<end)].copy().reset_index(drop=True)
@@ -772,15 +893,19 @@ now = pd.Timestamp.now(tz=TZ)
 start = now.tz_convert('UTC').floor('h').tz_convert(TZ)
 hours = 24 if horizon == '24 heures' else 48
 end = start + pd.Timedelta(hours=hours)
-all_datasets = {}
 with st.spinner('Analyse des prévisions en cours…'):
-    for name, (endpoint, model) in MODELS.items():
-        try:
-            frame = open_model(endpoint, model, latitude, longitude)
-            if frame['temp'].notna().any():
-                all_datasets[name] = frame
-        except (ValueError, requests.RequestException, TypeError):
-            continue
+    current_models, display_models, saved_forecast_at, next_forecast_attempt = locality_forecasts(
+        latitude, longitude, start,
+    )
+all_datasets = {name: current_models[name] for name in MODELS if name in current_models}
+
+def show_forecast_status():
+    if saved_forecast_at is not None:
+        local_time = saved_forecast_at.astimezone(TZ)
+        st.info(f'Prévisions conservées après une interruption. Plus ancienne récupération le {local_time:%d/%m à %H:%M}.')
+    elif not any(name in display_models for name in WEEKLY_MODELS):
+        st.info('Prévisions temporairement indisponibles. L’application réessaie automatiquement.')
+
 
 def use_nearby_sky(observation, conditions):
     # Overcast at a neighbouring station may be a different cloud field.
@@ -887,17 +1012,13 @@ def render_live_hero(current_time):
 first_day = now.normalize()
 days = pd.date_range(first_day, periods=7, freq='D')
 week_index = pd.date_range(first_day, first_day + pd.DateOffset(days=7), freq='h')
-weekly_frames = [all_datasets[name] for name in WEEKLY_MODELS if name in all_datasets]
+weekly_frames = [display_models[name] for name in WEEKLY_MODELS if name in display_models]
 week = ensemble(weekly_frames, week_index)
 day_options = {}
 day_parameters = signature(render_day).parameters
 if 'period_models' in day_parameters or 'night_models' in day_parameters:
-    arome = all_datasets.get('AROME France HD')
-    try:
-        aladin = open_model('forecast', 'chmi_aladin_central_europe_2km', latitude, longitude,
-                            temperature_fields_only=True)
-    except ValueError:
-        aladin = None
+    arome = display_models.get('AROME France HD')
+    aladin = display_models.get('ALADIN')
     model_frames = tuple(frame.set_index('time')[['temp', 'feel']]
                          for frame in (arome, aladin) if frame is not None)
     if 'period_models' in day_parameters:
@@ -924,9 +1045,12 @@ max_level = max(peaks.values(), default=0)
 @st.fragment(run_every=60)
 def render_live_day():
     current_time = pd.Timestamp.now(tz=TZ)
+    if current_time.normalize() != first_day or current_time >= next_forecast_attempt:
+        st.rerun()
     with hero.container():
         render_live_hero(current_time)
     with day_content.container():
+        show_forecast_status()
         render_day(week, current_time, latitude, longitude, weekly_frames, **day_options)
     with day_ephemerides.container():
         try:
@@ -1087,9 +1211,11 @@ with forecast_tab:
     render_public_forecast(forecast_text)
 
 with summary_tab:
+    show_forecast_status()
     render_summary(week, days, latitude, longitude, forecast_fog)
 
 with graphs_tab:
+    show_forecast_status()
     render_charts(week.iloc[:-1], days)
 
 with radar_tab:
