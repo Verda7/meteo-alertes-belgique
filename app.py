@@ -22,6 +22,7 @@ from observations import (belgian_reports, charleroi_feel, closest_temperature,
                           nearby_observation, network_readings, reves_rain_totals, reves_reading)
 from reves_sky import REVES_COORDINATES, reves_banner_sky
 from solar_display import daylight_times, sky_background
+from ephemerides import ephemerides_markup
 from satellite import reves_night_sky, satellite_sky
 from webcam_sky import REVES_WEBCAM, reves_webcam_sky
 from official import COLORS as IRM_COLORS, COLOR_INDICATORS, ZONES, current_warnings, official_feed
@@ -667,6 +668,7 @@ hero = st.empty()
 
 day_content = day_tab.empty()
 day_alerts = day_tab.container()
+day_ephemerides = day_alerts.empty()
 day_controls = day_tab.container()
 with day_controls:
     locality = st_searchbox(
@@ -849,12 +851,19 @@ def render_live_day():
         render_live_hero(current_time)
     with day_content.container():
         render_day(week, current_time, latitude, longitude, weekly_frames, **day_options)
+    with day_ephemerides.container():
+        try:
+            st.markdown(
+                ephemerides_markup(latitude, longitude, current_time, st.session_state.light_background),
+                unsafe_allow_html=True,
+            )
+        except (ValueError, OSError):
+            st.caption('Éphémérides temporairement indisponibles.')
 
 
 render_live_day()
 
 with day_alerts:
-    st.markdown(f'**{len(datasets)} source(s) active(s)** · Mis à jour à {now.strftime("%H:%M")} · Analyse sur {24 if horizon=="24 heures" else 48} h')
     if max_level:
         risks = ' · '.join(
             f'{label} ({level_name(key, peaks[key]).lower()})'
@@ -893,8 +902,23 @@ def render_live_media():
 with live_tab:
     render_live_media()
 
+def remove_temperature_frame(forecast_text: str) -> str:
+    """Retirer le cadre de la rubrique Températures, sans toucher aux cumuls ni à la tendance."""
+    pattern = re.compile(
+        r'(<div\b[^>]*>\s*•\s*<u>\s*Températures\s*</u>\s*</div\s*>\s*)'
+        r'<div\b(?P<attrs>[^>]*)>(?=\s*<ul\b)',
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    def replace(match):
+        if not re.search(r'\bborder\s*:', match['attrs'], flags=re.IGNORECASE):
+            return match.group(0)
+        return match.group(1) + '<div style="margin:0 0 10px">'
+    return pattern.sub(replace, forecast_text, count=1)
+
+
 def render_public_forecast(forecast_text: str) -> None:
     """Insérer uniquement la carte validée de midi correspondant au bulletin du jour."""
+    forecast_text = remove_temperature_frame(forecast_text)
     root = '<div class="public-weather-bulletin">'
     if not forecast_text.startswith(root):
         if forecast_text:
@@ -1081,4 +1105,5 @@ with public_tab:
 
 
 st.markdown('<div class="note" style="text-align:center;margin-top:30px;padding-top:17px;border-top:1px solid #8b9aad33">Données météo : Open-Meteo. Modèles selon disponibilité.<br>© 2026 David Vergucht — Tous droits réservés.<br>Outil indicatif : ne remplace pas les avertissements officiels de l’IRM.</div>',unsafe_allow_html=True)
+
 
