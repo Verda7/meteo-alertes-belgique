@@ -229,7 +229,7 @@ CSS = '''
     border-radius:17px;
     background:linear-gradient(115deg,var(--alert-start),var(--alert-end));
     padding:13px 15px;
-    margin:3px 0 5px;
+    margin:10px 0 7px; /* 7 px + 3 px des éphémérides = 10 px */
 }
 .day-alert-card--3 {
     --alert-border:#ff982e;--alert-start:#382718;--alert-end:#251e18;
