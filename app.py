@@ -217,6 +217,65 @@ CSS = '''
     line-height: 1.58;
 }
 
+/* Jour : alerte locale dans le style du tableau Météo Alertes. */
+.day-alert-card {
+    --alert-border:#ffe019;
+    --alert-start:#353219;
+    --alert-end:#211e16;
+    --alert-heading:#f6f2e9;
+    --chip-bg:#ffe019;
+    --chip-text:#171608;
+    border:1.5px solid var(--alert-border);
+    border-radius:17px;
+    background:linear-gradient(115deg,var(--alert-start),var(--alert-end));
+    padding:13px 15px;
+    margin:3px 0 5px;
+}
+.day-alert-card--3 {
+    --alert-border:#ff982e;--alert-start:#382718;--alert-end:#251e18;
+    --chip-bg:#ff982e;--chip-text:#281707;
+}
+.day-alert-card--4 {
+    --alert-border:#ff5d63;--alert-start:#3b2027;--alert-end:#271b24;
+    --chip-bg:#ff777b;--chip-text:#2d1014;
+}
+.day-alert-heading {
+    color:var(--alert-heading);
+    font-size:clamp(15px,3.8vw,18px);
+    font-weight:800;
+    line-height:1.3;
+    margin:0 0 9px;
+}
+.day-alert-chips {display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.day-alert-chip {
+    display:inline-flex;align-items:baseline;gap:6px;
+    max-width:100%;
+    padding:6px 12px;border-radius:999px;
+    color:var(--chip-text);background:var(--chip-bg);
+    font-size:13px;line-height:1.25;font-weight:800;
+    overflow-wrap:anywhere;box-sizing:border-box;
+}
+.day-alert-chip--1,.day-alert-chip--2 {background:#ffe019;color:#171608}
+.day-alert-chip--3 {background:#ff982e;color:#281707}
+.day-alert-chip--4 {background:#ff777b;color:#2d1014}
+.day-alert-level {font-size:11px;font-weight:650;opacity:.86}
+.st-key-day_settings [data-testid="stExpander"] {margin:2px 0 0}
+.st-key-day_settings [data-testid="stExpander"] details {
+    border:1px solid rgba(135,153,176,.32);border-radius:11px;
+}
+.st-key-day_settings [data-testid="stExpander"] summary {
+    padding:8px 11px;min-height:36px;
+}
+.st-key-day_settings [data-testid="stExpander"] summary p {
+    font-size:13px;font-weight:650;line-height:1.35;
+}
+.st-key-day_settings [data-testid="stWidgetLabel"] p {font-size:13px}
+@media (max-width:650px) {
+    .day-alert-card{padding:10px 12px;border-radius:15px}
+    .day-alert-heading{margin-bottom:7px}
+    .day-alert-chip{padding:6px 10px}
+}
+
 .st-key-day_view_controls [data-testid="stHorizontalBlock"] {flex-wrap: nowrap}
 .st-key-day_view_controls [data-testid="stColumn"] {min-width: 0; flex-shrink: 1}
 .st-key-day_view_controls [data-testid="stColumn"]:last-child {flex: 0 0 max-content}
@@ -304,6 +363,23 @@ LIGHT_THEME_CSS = '''
 }
 .pill-none{color:#17624b}.pill-low{color:#184e7c}.pill-mid{color:#735211}
 .pill-high{color:#8e391b}.pill-extreme{color:#992e48}
+
+/* Réglages et alertes sont également lisibles sur le fond clair. */
+.day-alert-card {
+    --alert-border:#d0a900;--alert-start:#fff8d7;--alert-end:#fffbee;
+    --alert-heading:#332900;
+}
+.day-alert-card--3 {
+    --alert-border:#dd7920;--alert-start:#fff0db;--alert-end:#fff8ed;
+    --alert-heading:#64340e;
+}
+.day-alert-card--4 {
+    --alert-border:#d74b58;--alert-start:#fde1e4;--alert-end:#fff3f4;
+    --alert-heading:#772230;
+}
+.st-key-day_settings [data-testid="stExpander"] details {border-color:#b6c4d5;background:#fff}
+.st-key-day_settings [data-testid="stExpander"] summary {color:#25384f;background:transparent}
+.st-key-day_settings [data-testid="stExpander"] summary :is(p,svg) {color:#25384f}
 
 /* Streamlit's segmented control can render as a button group. */
 .st-key-day_view_controls .st-key-horizon :is(button, [role="radio"], [role="checkbox"]),
@@ -671,24 +747,26 @@ day_alerts = day_tab.container()
 day_ephemerides = day_alerts.empty()
 day_controls = day_tab.container()
 with day_controls:
-    locality = st_searchbox(
-        locality_suggestions, label='Localité en Belgique',
-        placeholder='Ex. Namur ou 5000', debounce=350, edit_after_submit='option',
-        default_options=[('Frasnes-lez-Gosselies · Hainaut', DEFAULT_LOCALITY)],
-        key='locality_autocomplete',
-    ) or DEFAULT_LOCALITY
-    with st.container(key='day_view_controls'):
-        horizon_column, background_column = st.columns([3, 1], vertical_alignment='bottom')
-        with horizon_column:
-            horizon = st.segmented_control(
-                'Période de vigilance et des avertissements', ['24 heures', '48 heures'], default='24 heures', key='horizon',
-                format_func=lambda value: value.replace('heures', 'h'),
-            )
-        with background_column:
-            st.button(
-                'Fond sombre' if st.session_state.light_background else 'Fond clair',
-                key='background_toggle', on_click=toggle_background,
-            )
+    with st.container(key='day_settings'):
+        with st.expander('Réglages météo · Localité, période et fond', expanded=False):
+            locality = st_searchbox(
+                locality_suggestions, label='Localité en Belgique',
+                placeholder='Ex. Namur ou 5000', debounce=350, edit_after_submit='option',
+                default_options=[('Frasnes-lez-Gosselies · Hainaut', DEFAULT_LOCALITY)],
+                key='locality_autocomplete',
+            ) or DEFAULT_LOCALITY
+            with st.container(key='day_view_controls'):
+                horizon_column, background_column = st.columns([3, 1], vertical_alignment='bottom')
+                with horizon_column:
+                    horizon = st.segmented_control(
+                        'Période de vigilance et des avertissements', ['24 heures', '48 heures'], default='24 heures', key='horizon',
+                        format_func=lambda value: value.replace('heures', 'h'),
+                    )
+                with background_column:
+                    st.button(
+                        'Fond sombre' if st.session_state.light_background else 'Fond clair',
+                        key='background_toggle', on_click=toggle_background,
+                    )
 latitude, longitude = locality.latitude, locality.longitude
 
 now = pd.Timestamp.now(tz=TZ)
@@ -863,14 +941,33 @@ def render_live_day():
 
 render_live_day()
 
+def day_alert_markup(peaks):
+    """Présentation des risques locaux, indépendamment du moteur de détection."""
+    active = [
+        (label, level_name(key, peaks[key]).lower(), peaks[key])
+        for key, _, label in sorted(EVENTS, key=lambda event: -peaks.get(event[0], 0))
+        if peaks.get(key, 0)
+    ]
+    if not active:
+        return ''
+    max_severity = max(severity for _, _, severity in active)
+    title = 'Risque à surveiller' if len(active) == 1 else 'Risques à surveiller'
+    chips = ''.join(
+        f'<span class="day-alert-chip day-alert-chip--{severity}">'
+        f'{html.escape(label)} <span class="day-alert-level">({html.escape(level)})</span></span>'
+        for label, level, severity in active
+    )
+    role = 'alert' if max_severity >= 3 else 'status'
+    return (
+        f'<div class="day-alert-card day-alert-card--{max_severity}" role="{role}">'
+        f'<div class="day-alert-heading">{title}</div>'
+        f'<div class="day-alert-chips">{chips}</div></div>'
+    )
+
+
 with day_alerts:
     if max_level:
-        risks = ' · '.join(
-            f'{label} ({level_name(key, peaks[key]).lower()})'
-            for key, _, label in sorted(EVENTS, key=lambda event: -peaks[event[0]]) if peaks[key]
-        )
-        banner = st.error if max_level >= 3 else st.warning
-        banner(f'⚠️ **Risques à surveiller** : {risks}')
+        st.markdown(day_alert_markup(peaks), unsafe_allow_html=True)
     elif datasets:
         st.success('✅ Aucun signal de danger détecté dans les paramètres actuellement disponibles.')
     else:
@@ -1105,5 +1202,6 @@ with public_tab:
 
 
 st.markdown('<div class="note" style="text-align:center;margin-top:30px;padding-top:17px;border-top:1px solid #8b9aad33">Données météo : Open-Meteo. Modèles selon disponibilité.<br>© 2026 David Vergucht — Tous droits réservés.<br>Outil indicatif : ne remplace pas les avertissements officiels de l’IRM.</div>',unsafe_allow_html=True)
+
 
 

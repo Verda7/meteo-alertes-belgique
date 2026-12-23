@@ -15,7 +15,7 @@ from solar_display import daylight_times
 
 BELGIUM = ZoneInfo('Europe/Brussels')
 ASSETS = Path(__file__).with_name('ephemerides_assets')
-WIDTH, HEIGHT = 1080, 286
+WIDTH, HEIGHT = 1080, 206
 
 
 def local_day(day: date):
@@ -90,7 +90,7 @@ def delta_icon(draw, x, y, color, sign):
 def ephemerides_image(latitude: float, longitude: float, day: date, light: bool=False):
     rise, set_, length, delta = calculate_ephemerides(latitude, longitude, day)
     change = difference_text(delta)
-    change_label = 'Jour plus long' if delta > 0 else 'Jour plus court' if delta < 0 else 'Durée stable'
+    change_label = 'Gain depuis hier' if delta > 0 else 'Perte depuis hier' if delta < 0 else 'Durée stable'
     # Les couleurs du mode sombre reprennent le bandeau météo de l'application.
     if light:
         start, end = (244,249,255), (222,235,248)
@@ -112,33 +112,32 @@ def ephemerides_image(latitude: float, longitude: float, day: date, light: bool=
         rgb=tuple(round(a+(b-a)*t) for a,b in zip(start,end))
         grd.line((0,y,WIDTH,y),fill=rgb)
     mask=Image.new('L',(WIDTH,HEIGHT),0)
-    ImageDraw.Draw(mask).rounded_rectangle((1,1,WIDTH-2,HEIGHT-2),radius=29,fill=255)
+    ImageDraw.Draw(mask).rounded_rectangle((1,1,WIDTH-2,HEIGHT-2),radius=21,fill=255)
     image.paste(gradient,(0,0),mask)
     draw=ImageDraw.Draw(image)
-    draw.rounded_rectangle((1,1,WIDTH-2,HEIGHT-2),radius=29,outline=border,width=2)
-    draw.text((34,39),'Éphémérides',font=load_font(40,True),fill=main,anchor='lm')
-    draw.text((WIDTH-34,39),f'Durée du jour : {length}',font=load_font(32),fill=secondary,anchor='rm')
-    draw.line((33,76,WIDTH-33,76),fill=divider,width=2)
+    draw.rounded_rectangle((1,1,WIDTH-2,HEIGHT-2),radius=21,outline=border,width=2)
+    draw.text((34,30),'Éphémérides',font=load_font(33,True),fill=main,anchor='lm')
+    draw.text((WIDTH-34,30),f'Durée du jour : {length}',font=load_font(30),fill=secondary,anchor='rm')
+    draw.line((33,61,WIDTH-33,61),fill=divider,width=2)
     for x in (360,720):
-        draw.line((x,98,x,260),fill=divider,width=2)
+        draw.line((x,78,x,185),fill=divider,width=2)
     # Trois informations directement comparables, même largeur et même alignement.
     cols=((180,'Lever',rise,sunrise_color),(540,'Coucher',set_,sunset_color),
           (900,change_label,change,change_color))
     for idx,(center,label,value,color) in enumerate(cols):
-        label_font=load_font(34,True)
+        label_font=load_font(31,True)
         icon_width=56 if idx<2 else 32
         label_width=draw.textlength(label,font=label_font)
         left=center-(icon_width+13+label_width)/2
         if idx<2:
-            sun_icon(draw,left+21,119,color,color,down=(idx==1))
+            sun_icon(draw,left+21,91,color,color,down=(idx==1))
         else:
-            delta_icon(draw,left+16,119,color,delta)
-        draw.text((left+icon_width+13,119),label,font=label_font,fill=secondary,anchor='lm')
-        size=64 if idx<2 else 57
+            delta_icon(draw,left+16,91,color,delta)
+        draw.text((left+icon_width+13,91),label,font=label_font,fill=secondary,anchor='lm')
+        size=57 if idx<2 else 53
         while draw.textlength(value,font=load_font(size,True))>308 and size>34:
             size-=1
-        draw.text((center,193),value,font=load_font(size,True),fill=main if idx<2 else color,anchor='mm')
-    draw.text((900,251),'Depuis hier',font=load_font(32),fill=secondary,anchor='mm')
+        draw.text((center,151),value,font=load_font(size,True),fill=main if idx<2 else color,anchor='mm')
     buffer=BytesIO()
     image.save(buffer,format='PNG',optimize=True)
     aria=(f'Éphémérides du {day:%d/%m/%Y}. Lever du soleil : {rise}. '
@@ -153,4 +152,5 @@ def ephemerides_markup(latitude: float, longitude: float, when, light: bool=Fals
     png, caption = ephemerides_image(float(latitude), float(longitude), day, bool(light))
     data = base64.b64encode(png).decode('ascii')
     return (f'<img src="data:image/png;base64,{data}" alt="{html.escape(caption, quote=True)}" '
-            'style="display:block;width:100%;height:auto;max-width:1080px;margin:0 auto">')
+            'style="display:block;width:100%;height:auto;max-width:535px;margin:3px auto 4px">')
+
