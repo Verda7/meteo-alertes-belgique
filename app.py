@@ -743,7 +743,7 @@ hero = st.empty()
 
 day_content = day_tab.empty()
 day_alerts = day_tab.container()
-day_ephemerides = day_alerts.empty()
+day_ephemerides = day_tab.empty()
 day_controls = day_tab.container()
 with day_controls:
     with st.container(key='day_settings'):
