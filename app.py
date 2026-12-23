@@ -4,7 +4,8 @@ Application Streamlit de surveillance météorologique locale.
 from __future__ import annotations
 import html
 import math
-from datetime import timezone
+import re
+from datetime import datetime, timezone
 from inspect import signature
 from pathlib import Path
 from urllib.parse import urlencode
@@ -892,22 +893,77 @@ def render_live_media():
 with live_tab:
     render_live_media()
 
+def render_public_forecast(forecast_text: str) -> None:
+    """Insérer uniquement la carte validée de midi correspondant au bulletin du jour."""
+    root = '<div class="public-weather-bulletin">'
+    if not forecast_text.startswith(root):
+        if forecast_text:
+            escaped_forecast = html.escape(forecast_text).replace('\n', '&#10;')
+            st.markdown(
+                '<div style="white-space: pre-wrap; overflow-wrap: anywhere;">'
+                f'{escaped_forecast}</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.info('Aucun bulletin publié pour le moment.')
+        return
+
+    # Les bulletins mis en forme sont datés et le titre peut être sur une autre ligne.
+    # Ne jamais afficher une carte ancienne ou une carte du jour avec le bulletin d'hier.
+    today = datetime.now(BELGIAN_TIME).date()
+    weekdays = ('LUNDI', 'MARDI', 'MERCREDI', 'JEUDI', 'VENDREDI', 'SAMEDI', 'DIMANCHE')
+    months = ('JANVIER', 'FÉVRIER', 'MARS', 'AVRIL', 'MAI', 'JUIN',
+              'JUILLET', 'AOÛT', 'SEPTEMBRE', 'OCTOBRE', 'NOVEMBRE', 'DÉCEMBRE')
+    header = re.match(r'\s*<div\b[^>]*>(.*?)</div\s*>', forecast_text[len(root):],
+                      flags=re.IGNORECASE | re.DOTALL)
+    header_text = ' '.join(html.unescape(re.sub(r'<[^>]+>', '', header[1])).split()).upper() if header else ''
+    valid_titles = {
+        f'{weekdays[today.weekday()]} {day} {months[today.month - 1]}{year}'
+        for day in {str(today.day), f'{today.day:02d}'}
+        for year in ('', f' {today.year}')
+    }
+    if header_text not in valid_titles:
+        st.html(forecast_text)
+        return
+
+    # La carte PNG doit être déposée à la racine du dépôt (ou dans cartes_synoptiques).
+    name = f'Carte_Meteo_Reves_{today:%Y-%m-%d}_12h00.png'
+    directory = Path(__file__).resolve().parent
+    chart = next((p for p in (directory / name, directory / 'cartes_synoptiques' / name)
+                  if p.is_file()), None)
+
+    # Insérer la carte entre les deux rubriques, sans altérer leur HTML ni leur mise en page.
+    heading = re.search(
+        r'<div\b[^>]*>\s*•\s*<u>\s*Prévisions pour aujourd[’\x27]hui\s*</u>\s*</div\s*>',
+        forecast_text, flags=re.IGNORECASE | re.DOTALL,
+    )
+    if chart is None or heading is None or 'Situation générale' not in forecast_text[:heading.start()]:
+        st.html(forecast_text)
+        return
+
+    try:
+        from io import BytesIO
+        from PIL import Image
+        image_bytes = chart.read_bytes()
+        with Image.open(BytesIO(image_bytes)) as img:
+            if img.format != 'PNG' or img.width < 300 or img.height < 150:
+                raise ValueError('Carte synoptique non valide')
+            img.verify()
+    except (OSError, ValueError):
+        st.html(forecast_text)
+        return
+
+    st.html(forecast_text[:heading.start()].rstrip() + '</div>')
+    st.image(BytesIO(image_bytes), use_container_width=True, output_format='PNG')
+    st.html(root + forecast_text[heading.start():])
+
+
 with forecast_tab:
     try:
         forecast_text = Path(__file__).with_name('previsions.txt').read_text(encoding='utf-8-sig').strip()
     except (OSError, UnicodeError):
         forecast_text = ''
-    if forecast_text.startswith('<div class="public-weather-bulletin">'):
-        st.html(forecast_text)
-    elif forecast_text:
-        escaped_forecast = html.escape(forecast_text).replace('\n', '&#10;')
-        st.markdown(
-            '<div style="white-space: pre-wrap; overflow-wrap: anywhere;">'
-            f'{escaped_forecast}</div>',
-            unsafe_allow_html=True,
-        )
-    else:
-        st.info('Aucun bulletin publié pour le moment.')
+    render_public_forecast(forecast_text)
 
 with summary_tab:
     render_summary(week, days, latitude, longitude, forecast_fog)
@@ -1025,3 +1081,4 @@ with public_tab:
 
 
 st.markdown('<div class="note" style="text-align:center;margin-top:30px;padding-top:17px;border-top:1px solid #8b9aad33">Données météo : Open-Meteo. Modèles selon disponibilité.<br>© 2026 David Vergucht — Tous droits réservés.<br>Outil indicatif : ne remplace pas les avertissements officiels de l’IRM.</div>',unsafe_allow_html=True)
+
