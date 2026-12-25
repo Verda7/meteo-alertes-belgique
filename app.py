@@ -1137,267 +1137,226 @@ def remove_temperature_frame(forecast_text: str) -> str:
     return pattern.sub(replace, forecast_text, count=1)
 
 
-def render_synoptic_zoom(image_bytes: bytes) -> None:
-    """Afficher la carte HD avec zoom indépendant du reste du bulletin."""
-    import base64
+@st.cache_resource
+def _synoptic_touch_frontend() -> str:
+    """Préparer la visionneuse autonome, servie dans un vrai composant Streamlit."""
+    from tempfile import mkdtemp
 
-    # Le script est local et fixe. Seuls les octets du PNG déjà validé sont insérés.
-    encoded = base64.b64encode(image_bytes).decode('ascii')
-    markup = r'''
+    directory = Path(mkdtemp(prefix='meteo_reves_photos_'))
+    directory.joinpath('index.html').write_text(r'''
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Carte synoptique — visionneuse tactile</title>
 <style>
-#mr-synoptic-zoom { width:100%; min-width:0; color:inherit; font-family:inherit; }
-#mr-synoptic-zoom * { box-sizing:border-box; }
-#mr-synoptic-zoom .mr-close {
-    position:absolute; z-index:2; top:8px; right:12px; width:40px; height:40px;
-    appearance:none; border:1px solid rgba(255,255,255,.28); border-radius:999px;
-    background:#272c34; color:#fff; font:28px/1 system-ui,sans-serif;
-    cursor:pointer; touch-action:manipulation; display:grid; place-items:center;
-}
-#mr-synoptic-zoom .mr-close:focus-visible { outline:2px solid #5597de; outline-offset:2px; }
-#mr-synoptic-zoom .mr-viewport { width:100%; aspect-ratio:16/9; overflow:hidden; position:relative; border-radius:9px;
-    background:#081a31; cursor:zoom-in; touch-action:none; overscroll-behavior:contain; isolation:isolate; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
-#mr-synoptic-zoom .mr-viewport.zoomed { cursor:grab; }
-#mr-synoptic-zoom .mr-viewport.dragging { cursor:grabbing; }
-#mr-synoptic-zoom .mr-viewport img {
-    display:block; position:absolute; left:50%; top:50%; width:100%; height:100%; max-width:none;
-    object-fit:contain; transform:translate(-50%,-50%); transform-origin:center;
-    pointer-events:none; user-select:none; -webkit-user-drag:none;
-}
-#mr-synoptic-zoom .mr-dialog {
-    position:fixed; inset:0; margin:0; padding:52px 12px 12px; border:0; width:100vw; height:100vh; height:100dvh;
-    max-width:none; max-height:none; background:#10141a; color:#f4f4f5; overflow:hidden;
-}
-#mr-synoptic-zoom .mr-dialog::backdrop { background:#10141a; }
-#mr-synoptic-zoom .mr-dialog[open] { display:flex; flex-direction:column; }
-#mr-synoptic-zoom .mr-dialog .mr-viewer { display:flex; flex:1; min-height:0; flex-direction:column; }
-#mr-synoptic-zoom .mr-dialog .mr-viewport { flex:1; min-height:0; aspect-ratio:auto; border-radius:0; }
+*{box-sizing:border-box}
+html,body{width:100%;margin:0;padding:0;overflow:hidden;background:transparent}
+#map{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:9px;background:#081a31;
+  touch-action:none;overscroll-behavior:contain;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:zoom-in}
+#map.zoomed{cursor:grab}
+#map.dragging{cursor:grabbing}
+#map:focus-visible{outline:2px solid #5597de;outline-offset:-2px}
+#map img{display:block;position:absolute;top:50%;left:50%;width:100%;height:auto;max-width:none;transform-origin:center;
+  transform:translate(-50%,-50%);will-change:transform;touch-action:none;user-select:none;-webkit-user-select:none;
+  -webkit-user-drag:none;-webkit-touch-callout:none}
+#map img:not([src]){visibility:hidden}
 </style>
-<div id="mr-synoptic-zoom">
-    <div class="mr-anchor">
-        <div class="mr-viewer">
-            <div class="mr-viewport" tabindex="0" aria-label="Carte synoptique. Touchez pour ouvrir en plein écran, pincez ou touchez deux fois pour zoomer, puis faites glisser pour déplacer. Au clavier : Entrée, plus, moins, zéro.">
-                <img alt="Carte synoptique européenne à 12h00" draggable="false" src="data:image/png;base64,__PNG_BASE64__">
-            </div>
-        </div>
-    </div>
+</head>
+<body>
+<div id="map" role="region" tabindex="0" aria-label="Carte synoptique. Écartez deux doigts pour zoomer, rapprochez-les pour dézoomer, ou touchez deux fois. Déplacez la carte avec un doigt.">
+  <img id="image" alt="Carte synoptique européenne à 12h00" draggable="false">
 </div>
 <script>
-(() => {
-    const root = document.getElementById('mr-synoptic-zoom');
-    if (!root || root.dataset.initialized) return;
-    root.dataset.initialized = 'true';
-    const anchor=root.querySelector('.mr-anchor'), viewer=root.querySelector('.mr-viewer');
-    const view=root.querySelector('.mr-viewport'), img=view.querySelector('img');
-    const dialog=document.createElement('dialog');
-    dialog.className='mr-dialog';
-    dialog.setAttribute('aria-label','Carte synoptique en plein écran');
-    const close=document.createElement('button');
-    close.className='mr-close'; close.type='button'; close.textContent='×';
-    close.setAttribute('aria-label','Quitter le plein écran');
-    close.addEventListener('click',()=>dialog.close());
-    dialog.appendChild(close);
-    root.appendChild(dialog);
-    let z=1, x=0, y=0, bw=0, bh=0, pointers=new Map(), gesture=null;
-    let tapStart=null, pendingTap=null, tapTimer=null, lastTouchAt=-Infinity;
-    const clamp=(v,a,b)=>Math.max(a,Math.min(v,b));
-    function measure(){
-        const ratio=(img.naturalWidth && img.naturalHeight) ? img.naturalWidth/img.naturalHeight : 16/9;
-        bw=Math.min(view.clientWidth,view.clientHeight*ratio); bh=bw/ratio;
-        draw();
-    }
-    function draw(){
-        const w=view.clientWidth,h=view.clientHeight;
-        x=clamp(x,-Math.max(0,(bw*z-w)/2),Math.max(0,(bw*z-w)/2));
-        y=clamp(y,-Math.max(0,(bh*z-h)/2),Math.max(0,(bh*z-h)/2));
-        img.style.width=bw+'px'; img.style.height=bh+'px';
-        img.style.transform='translate(-50%,-50%) translate('+x+'px,'+y+'px) scale('+z+')';
-        view.classList.toggle('zoomed',z>1);
-    }
-    function zoom(next,cx=view.clientWidth/2,cy=view.clientHeight/2){
-        next=clamp(next,1,5);
-        const ratio=next/z, mx=cx-view.clientWidth/2,my=cy-view.clientHeight/2;
-        x=mx-(mx-x)*ratio;y=my-(my-y)*ratio;z=next;
-        if(z===1){x=0;y=0} draw();
-    }
-    function resetView(){z=1;x=0;y=0;draw()}
-    function clearTap(){
-        if(tapTimer!==null){clearTimeout(tapTimer);tapTimer=null}
-        pendingTap=null;
-    }
-    function restore(){
-        clearTap();
-        if(viewer.parentNode===dialog) anchor.appendChild(viewer);
-        anchor.style.minHeight='';
-        view.focus({preventScroll:true});
-        requestAnimationFrame(measure);
-    }
-    function openFullscreen(){
-        if(dialog.open)return;
-        clearTap();
-        // L'ancre conserve la place de l'image dans le bulletin.
-        anchor.style.minHeight=anchor.clientHeight+'px';
-        dialog.appendChild(viewer);
-        try{
-            dialog.showModal();
-            requestAnimationFrame(measure);
-        }catch(e){restore()}
-    }
-    dialog.addEventListener('close',restore);
-    function tap(p){
-        const now=Date.now();
-        if(pendingTap && now-pendingTap.time<=350 && Math.hypot(p.x-pendingTap.x,p.y-pendingTap.y)<=36){
-            clearTap();zoom(z===1?2:1,p.x,p.y);return;
-        }
-        clearTap();
-        pendingTap={...p,time:now};
-        tapTimer=setTimeout(()=>{
-            pendingTap=null;tapTimer=null;
-            if(!dialog.open)openFullscreen();
-        },350);
-    }
-    function pt(e){const r=view.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}}
-    function startGesture(){
-        const values=[...pointers.values()];
-        if(values.length>=2){
-            const [a,b]=values;
-            gesture={kind:'pinch',distance:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),initialZ:z,initialX:x,initialY:y,midX:(a.x+b.x)/2,midY:(a.y+b.y)/2};
-        }else if(values.length===1){gesture={kind:'drag',last:values[0]};}
-        else gesture=null;
-    }
-    function beginContact(id,p){
-        if(!pointers.size){
-            if(tapTimer!==null){clearTimeout(tapTimer);tapTimer=null}
-            tapStart={id,x:p.x,y:p.y,time:Date.now()};
-        }else{tapStart=null;clearTap()}
-        pointers.set(id,p);startGesture();view.classList.toggle('dragging',z>1);
-    }
-    function updateGesture(){
-        if(gesture?.kind==='pinch' && pointers.size>=2){
-            const [a,b]=[...pointers.values()],mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
-            const nz=clamp(gesture.initialZ*Math.hypot(a.x-b.x,a.y-b.y)/gesture.distance,1,5);
-            const ratio=nz/gesture.initialZ,vx=view.clientWidth/2,vy=view.clientHeight/2;
-            x=(mx-vx)-(gesture.midX-vx-gesture.initialX)*ratio;
-            y=(my-vy)-(gesture.midY-vy-gesture.initialY)*ratio;z=nz;
-            if(z===1){x=0;y=0}draw();
-        }else if(gesture?.kind==='drag' && pointers.size===1){
-            const cur=[...pointers.values()][0];
-            if(z>1){x+=cur.x-gesture.last.x;y+=cur.y-gesture.last.y;draw()}
-            gesture.last=cur;
-        }
-    }
-    function updateContact(id,p){
-        if(!pointers.has(id))return;
-        if(tapStart && tapStart.id===id && Math.hypot(p.x-tapStart.x,p.y-tapStart.y)>8){tapStart=null;clearTap()}
-        pointers.set(id,p);
-    }
-    function endContact(id,p,allowTap){
-        if(!pointers.has(id))return;
-        const tapped=allowTap && tapStart && tapStart.id===id &&
-            pointers.size===1 && Date.now()-tapStart.time<500 &&
-            Math.hypot(p.x-tapStart.x,p.y-tapStart.y)<=8;
-        pointers.delete(id);
-        if(!pointers.size){view.classList.remove('dragging');tapStart=null}
-        startGesture();
-        if(tapped)tap(p);
-        else if(!pointers.size)clearTap();
-    }
-
-    // iOS/iPadOS : écouter directement les événements Touch, sans dépendre de
-    // la capture des Pointer Events (qui peut être interrompue par Safari).
-    function stopNativeTouch(e){
-        lastTouchAt=Date.now();
-        if(e.cancelable)e.preventDefault();
-    }
-    // changedTouches contient les contacts qui commencent ou se terminent.
-    // Les identifiants sont stables, même lorsque l'utilisateur lève un doigt.
-    view.addEventListener('touchstart',e=>{
-        stopNativeTouch(e);
-        for(const t of Array.from(e.changedTouches)) beginContact('t'+t.identifier,pt(t));
-    },{passive:false});
-    view.addEventListener('touchmove',e=>{
-        stopNativeTouch(e);
-        // Mettre à jour tous les doigts avant de calculer le zoom, en une fois.
-        for(const t of Array.from(e.touches)) updateContact('t'+t.identifier,pt(t));
-        updateGesture();
-    },{passive:false});
-    view.addEventListener('touchend',e=>{
-        stopNativeTouch(e);
-        for(const t of Array.from(e.changedTouches)) endContact('t'+t.identifier,pt(t),true);
-    },{passive:false});
-    view.addEventListener('touchcancel',e=>{
-        stopNativeTouch(e);
-        // Annuler un geste interrompu sans déclencher le plein écran.
-        tapStart=null;clearTap();
-        for(const t of Array.from(e.changedTouches)) endContact('t'+t.identifier,pt(t),false);
-    },{passive:false});
-    // Safari expose aussi des événements de geste propriétaires. Empêcher leur
-    // zoom de page natif ; la carte est déjà agrandie par les événements Touch.
-    let safariGesture=null;
-    const nativeGesture=e=>{if(e.cancelable)e.preventDefault()};
-    view.addEventListener('gesturestart',e=>{
-        nativeGesture(e);
-        // Certains trackpads Apple produisent un geste sans événement Touch.
-        safariGesture=Date.now()-lastTouchAt>700 && !pointers.size ?
-            {z,p:Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)?pt(e):{x:view.clientWidth/2,y:view.clientHeight/2}} : null;
-    },{passive:false});
-    view.addEventListener('gesturechange',e=>{
-        nativeGesture(e);
-        if(safariGesture && Date.now()-lastTouchAt>700 && !pointers.size && Number.isFinite(e.scale)){
-            zoom(safariGesture.z*e.scale,safariGesture.p.x,safariGesture.p.y);
-        }
-    },{passive:false});
-    view.addEventListener('gestureend',e=>{nativeGesture(e);safariGesture=null},{passive:false});
-
-    // Les Pointer Events restent réservés à la souris et au stylet.
-    // Ignorer également les événements souris synthétiques juste après un toucher.
-    const realPointer=e=>e.pointerType!=='touch' &&
-        !(e.pointerType==='mouse' && Date.now()-lastTouchAt<700);
-    view.addEventListener('pointerdown',e=>{
-        if(!realPointer(e) || (e.pointerType==='mouse' && e.button!==0))return;
-        beginContact('p'+e.pointerId,pt(e));
-        if(view.setPointerCapture){try{view.setPointerCapture(e.pointerId)}catch(_){}}
-    });
-    view.addEventListener('pointermove',e=>{
-        if(!realPointer(e) || !pointers.has('p'+e.pointerId))return;
-        updateContact('p'+e.pointerId,pt(e));updateGesture();
-    });
-    function endPointer(e){
-        if(e.pointerType==='touch')return;
-        endContact('p'+e.pointerId,pt(e),e.type==='pointerup');
-    }
-    view.addEventListener('pointerup',endPointer);
-    view.addEventListener('pointercancel',endPointer);
-    view.addEventListener('lostpointercapture',endPointer);
-    view.addEventListener('wheel',e=>{
-        if(e.ctrlKey || e.metaKey){
-            e.preventDefault();const p=pt(e);zoom(z*Math.exp(-e.deltaY*.008),p.x,p.y);
-        }
-    },{passive:false});
-    view.addEventListener('keydown',e=>{
-        if(e.key==='Enter' || e.key===' '){e.preventDefault();if(dialog.open)dialog.close();else openFullscreen()}
-        else if(e.key==='+' || e.key==='='){e.preventDefault();zoom(z+.25)}
-        else if(e.key==='-'){e.preventDefault();zoom(z-.25)}
-        else if(e.key==='0'){e.preventDefault();resetView()}
-        else if(z>1 && ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){
-            e.preventDefault(); if(e.key==='ArrowLeft')x+=40;if(e.key==='ArrowRight')x-=40;
-            if(e.key==='ArrowUp')y+=40;if(e.key==='ArrowDown')y-=40; draw();
-        }
-    });
-    img.addEventListener('load',measure);
-    new ResizeObserver(measure).observe(view);
-    measure();
+(function(){
+"use strict";
+var view=document.getElementById("map"), image=document.getElementById("image");
+var scale=1, offsetX=0, offsetY=0, baseW=0, baseH=0, mapRatio=16/9;
+var activeTouches=[], touchMode=null, touchTap=null, lastTap=null, lastTouchAt=-Infinity;
+var mouseDrag=null, safariGesture=null, currentImage=null, lastHeight=-1;
+var MAX=5;
+function clamp(v,min,max){return Math.max(min,Math.min(max,v));}
+function post(type,data){
+  if(window.parent!==window)window.parent.postMessage(Object.assign({isStreamlitMessage:true,type:type},data),"*");
+}
+function setFrameHeight(){
+  var h=Math.ceil(view.getBoundingClientRect().height);
+  if(h>0&&h!==lastHeight){lastHeight=h;post("streamlit:setFrameHeight",{height:h});}
+}
+function draw(){
+  var w=view.clientWidth,h=view.clientHeight;
+  var limitX=Math.max(0,(baseW*scale-w)/2),limitY=Math.max(0,(baseH*scale-h)/2);
+  offsetX=clamp(offsetX,-limitX,limitX);offsetY=clamp(offsetY,-limitY,limitY);
+  image.style.width=baseW+"px";image.style.height=baseH+"px";
+  image.style.transform="translate(-50%,-50%) translate3d("+offsetX+"px,"+offsetY+"px,0) scale("+scale+")";
+  view.classList.toggle("zoomed",scale>1.001);
+}
+function measure(){
+  var w=view.clientWidth,h=view.clientHeight;
+  if(!w||!h)return;
+  var prev=baseW;
+  baseW=Math.min(w,h*mapRatio);baseH=baseW/mapRatio;
+  if(prev>0){offsetX*=baseW/prev;offsetY*=baseW/prev;}
+  draw();setFrameHeight();
+}
+function reset(){scale=1;offsetX=offsetY=0;draw();}
+function zoomTo(value,point){
+  var next=clamp(value,1,MAX),k=next/scale;
+  var px=point.x-view.clientWidth/2,py=point.y-view.clientHeight/2;
+  offsetX=px-(px-offsetX)*k;offsetY=py-(py-offsetY)*k;scale=next;
+  if(scale<=1.001){scale=1;offsetX=offsetY=0;}
+  draw();
+}
+function point(t){
+  var r=view.getBoundingClientRect();return {x:t.clientX-r.left,y:t.clientY-r.top};
+}
+function midpoint(a,b){return {x:(a.x+b.x)/2,y:(a.y+b.y)/2};}
+function distance(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
+function touches(e){return Array.prototype.map.call(e.touches, function(t){return {id:t.identifier,p:point(t)};});}
+function configureGesture(){
+  if(activeTouches.length>=2){
+    var a=activeTouches[0].p,b=activeTouches[1].p;
+    touchMode={type:"pinch",dist:Math.max(1,distance(a,b)),mid:midpoint(a,b),scale:scale,x:offsetX,y:offsetY};
+    touchTap=null;lastTap=null;
+  }else if(activeTouches.length===1){touchMode={type:"pan",last:activeTouches[0].p};}
+  else touchMode=null;
+}
+function onTap(p){
+  var now=Date.now();
+  if(lastTap&&now-lastTap.time<=360&&distance(lastTap.p,p)<=35){
+    lastTap=null;zoomTo(scale>1.01?1:2.5,p);
+  }else lastTap={time:now,p:p};
+}
+function prevent(e){if(e.cancelable)e.preventDefault();}
+function touchStart(e){
+  lastTouchAt=Date.now();
+  prevent(e); 
+  activeTouches=touches(e);
+  if(activeTouches.length===1)touchTap={id:activeTouches[0].id,p:activeTouches[0].p,time:Date.now()};
+  else touchTap=null;
+  configureGesture();
+}
+function touchMove(e){
+  lastTouchAt=Date.now();prevent(e);
+  activeTouches=touches(e);
+  if(touchTap&&activeTouches.length===1&&distance(touchTap.p,activeTouches[0].p)>9){touchTap=null;lastTap=null;}
+  if(activeTouches.length>=2){
+    if(!touchMode||touchMode.type!=="pinch")configureGesture();
+    var a=activeTouches[0].p,b=activeTouches[1].p,mid=midpoint(a,b);
+    var next=clamp(touchMode.scale*distance(a,b)/touchMode.dist,1,MAX),k=next/touchMode.scale;
+    var cx=view.clientWidth/2,cy=view.clientHeight/2;
+    offsetX=(mid.x-cx)-(touchMode.mid.x-cx-touchMode.x)*k;
+    offsetY=(mid.y-cy)-(touchMode.mid.y-cy-touchMode.y)*k;scale=next;
+    if(scale<=1.001){scale=1;offsetX=offsetY=0;}
+    draw();
+  }else if(activeTouches.length===1){
+    if(!touchMode||touchMode.type!=="pan")configureGesture();
+    var p=activeTouches[0].p;
+    if(scale>1){offsetX+=p.x-touchMode.last.x;offsetY+=p.y-touchMode.last.y;draw();}
+    touchMode.last=p;
+  }
+}
+function touchEnd(e){
+  lastTouchAt=Date.now();prevent(e);
+  var ended=Array.prototype.map.call(e.changedTouches,function(t){return {id:t.identifier,p:point(t)};});
+  activeTouches=touches(e);
+  if(!activeTouches.length&&touchTap&&e.type!=="touchcancel"){
+    var t=ended.find(function(v){return v.id===touchTap.id;});
+    if(t&&Date.now()-touchTap.time<450&&distance(t.p,touchTap.p)<=9)onTap(t.p);
+  }
+  touchTap=null;
+  if(e.type==="touchcancel")lastTap=null;
+  configureGesture();
+}
+// Les événements Touch natifs sont utilisés sur iOS/iPadOS, sans capture Pointer.
+view.addEventListener("touchstart",touchStart,{passive:false});
+view.addEventListener("touchmove",touchMove,{passive:false});
+view.addEventListener("touchend",touchEnd,{passive:false});
+view.addEventListener("touchcancel",touchEnd,{passive:false});
+// Gestes WebKit sur les trackpads Apple. Éviter le double traitement d'un pincement Touch.
+view.addEventListener("gesturestart",function(e){
+  prevent(e);
+  if(!activeTouches.length&&Date.now()-lastTouchAt>700)safariGesture={scale:scale,p:point(e)};
+},{passive:false});
+view.addEventListener("gesturechange",function(e){
+  prevent(e);
+  if(safariGesture&&!activeTouches.length&&Date.now()-lastTouchAt>700&&Number.isFinite(e.scale))
+    zoomTo(safariGesture.scale*e.scale,safariGesture.p);
+},{passive:false});
+view.addEventListener("gestureend",function(e){prevent(e);safariGesture=null;},{passive:false});
+// Souris/trackpad, sans événements souris synthétisés après les gestes tactiles.
+view.addEventListener("pointerdown",function(e){
+  if(e.pointerType==="touch"||e.button!==0||Date.now()-lastTouchAt<700)return;
+  mouseDrag={id:e.pointerId,p:point(e)};
+  if(scale>1)view.classList.add("dragging");
+  try{view.setPointerCapture(e.pointerId);}catch(err){}
+});
+view.addEventListener("pointermove",function(e){
+  if(!mouseDrag||mouseDrag.id!==e.pointerId)return;
+  var p=point(e);if(scale>1){offsetX+=p.x-mouseDrag.p.x;offsetY+=p.y-mouseDrag.p.y;draw();}
+  mouseDrag.p=p;
+});
+function endMouse(e){if(mouseDrag&&mouseDrag.id===e.pointerId){mouseDrag=null;view.classList.remove("dragging");}}
+view.addEventListener("pointerup",endMouse);view.addEventListener("pointercancel",endMouse);view.addEventListener("lostpointercapture",endMouse);
+view.addEventListener("dblclick",function(e){if(Date.now()-lastTouchAt>700)zoomTo(scale>1.01?1:2.5,point(e));});
+view.addEventListener("wheel",function(e){
+  if(e.ctrlKey||e.metaKey||scale>1){prevent(e);zoomTo(scale*Math.exp(-e.deltaY*.008),point(e));}
+},{passive:false});
+view.addEventListener("keydown",function(e){
+  var middle={x:view.clientWidth/2,y:view.clientHeight/2};
+  if(e.key==="+"||e.key==="="){prevent(e);zoomTo(scale+.25,middle);}
+  else if(e.key==="-"){prevent(e);zoomTo(scale-.25,middle);}
+  else if(e.key==="0"||e.key==="Escape"){prevent(e);reset();}
+  else if(scale>1&&["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].indexOf(e.key)>=0){
+    prevent(e);if(e.key==="ArrowLeft")offsetX+=40;if(e.key==="ArrowRight")offsetX-=40;
+    if(e.key==="ArrowUp")offsetY+=40;if(e.key==="ArrowDown")offsetY-=40;draw();
+  }
+});
+view.addEventListener("contextmenu",function(e){prevent(e);});
+image.addEventListener("load",function(){
+  if(image.naturalWidth&&image.naturalHeight){
+    mapRatio=image.naturalWidth/image.naturalHeight;
+    view.style.aspectRatio=image.naturalWidth+" / "+image.naturalHeight;
+  }
+  measure();
+});
+window.addEventListener("resize",measure);
+if("ResizeObserver" in window)new ResizeObserver(measure).observe(view);
+window.addEventListener("message",function(e){
+  if(e.source!==window.parent||!e.data||e.data.type!=="streamlit:render")return;
+  var args=e.data.args||{}, data=args.image;
+  if(typeof data!=="string"||!data.length)return;
+  // Le serveur fournit exclusivement les octets PNG de la carte validée.
+  if(args.map_id!==currentImage){
+    currentImage=args.map_id;scale=1;offsetX=offsetY=0;touchMode=null;activeTouches=[];touchTap=null;lastTap=null;
+    image.src="data:image/png;base64,"+data;
+  }
+  measure();
+});
+post("streamlit:componentReady",{apiVersion:1});
+setFrameHeight();
 })();
 </script>
-'''.replace('__PNG_BASE64__', encoded)
-    if 'unsafe_allow_javascript' in signature(st.html).parameters:
-        st.html(markup, unsafe_allow_javascript=True)
-    else:
-        # Compatibilité avec Streamlit antérieur à 1.52 : visionneuse dans un iframe.
-        # Le plein écran y est limité au cadre selon le navigateur.
-        component_html(
-            '<style>body{margin:0;color:#e5e7eb;background:#151515;font-family:system-ui,sans-serif}</style>'
-            + markup, height=510, scrolling=True,
-        )
+</body>
+</html>
+''', encoding='utf-8')
+    return str(directory)
+
+
+def render_synoptic_zoom(image_bytes: bytes) -> None:
+    """Zoom tactile indépendant du bulletin, sans barre de commandes."""
+    import base64
+    import hashlib
+    from streamlit.components.v1 import declare_component
+
+    viewer = declare_component('meteo_reves_synoptic_photos', path=_synoptic_touch_frontend())
+    viewer(
+        image=base64.b64encode(image_bytes).decode('ascii'),
+        map_id=hashlib.sha256(image_bytes).hexdigest(),
+        key='meteo_reves_synoptic_photos_viewer',
+        default=None,
+    )
 
 
 def render_public_forecast(forecast_text: str) -> None:
