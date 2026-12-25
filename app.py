@@ -1147,22 +1147,15 @@ def render_synoptic_zoom(image_bytes: bytes) -> None:
 <style>
 #mr-synoptic-zoom { width:100%; min-width:0; color:inherit; font-family:inherit; }
 #mr-synoptic-zoom * { box-sizing:border-box; }
-#mr-synoptic-zoom .mr-tools { display:flex; flex-wrap:wrap; align-items:center; gap:9px; margin:0 0 10px; }
-#mr-synoptic-zoom .mr-btn {
-    appearance:none; border:1px solid rgba(128,128,128,.34); border-radius:999px;
-    background:rgba(128,128,128,.16); color:inherit; font:inherit; line-height:1;
-    min-height:40px; padding:9px 14px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center;
-    gap:7px; white-space:nowrap; touch-action:manipulation;
+#mr-synoptic-zoom .mr-close {
+    position:absolute; z-index:2; top:8px; right:12px; width:40px; height:40px;
+    appearance:none; border:1px solid rgba(255,255,255,.28); border-radius:999px;
+    background:#272c34; color:#fff; font:28px/1 system-ui,sans-serif;
+    cursor:pointer; touch-action:manipulation; display:grid; place-items:center;
 }
-#mr-synoptic-zoom .mr-step { width:42px; height:42px; padding:0; font-size:23px; }
-#mr-synoptic-zoom .mr-btn:disabled { opacity:.38; cursor:default; }
-#mr-synoptic-zoom .mr-btn:focus-visible { outline:2px solid #5597de; outline-offset:2px; }
-#mr-synoptic-zoom .mr-percent { min-width:50px; text-align:center; font-variant-numeric:tabular-nums; white-space:nowrap; }
-#mr-synoptic-zoom .mr-reset { font-size:.88rem; padding-inline:10px; background:transparent; border-color:transparent; }
-#mr-synoptic-zoom .mr-reset:disabled { opacity:.72; }
-#mr-synoptic-zoom .mr-full { margin-left:auto; }
+#mr-synoptic-zoom .mr-close:focus-visible { outline:2px solid #5597de; outline-offset:2px; }
 #mr-synoptic-zoom .mr-viewport { width:100%; aspect-ratio:16/9; overflow:hidden; position:relative; border-radius:9px;
-    background:#081a31; touch-action:none; isolation:isolate; user-select:none; -webkit-user-select:none; }
+    background:#081a31; cursor:zoom-in; touch-action:none; isolation:isolate; user-select:none; -webkit-user-select:none; }
 #mr-synoptic-zoom .mr-viewport.zoomed { cursor:grab; }
 #mr-synoptic-zoom .mr-viewport.dragging { cursor:grabbing; }
 #mr-synoptic-zoom .mr-viewport img {
@@ -1171,29 +1164,18 @@ def render_synoptic_zoom(image_bytes: bytes) -> None:
     pointer-events:none; user-select:none; -webkit-user-drag:none;
 }
 #mr-synoptic-zoom .mr-dialog {
-    position:fixed; inset:0; margin:0; padding:12px; border:0; width:100vw; height:100vh; height:100dvh;
+    position:fixed; inset:0; margin:0; padding:52px 12px 12px; border:0; width:100vw; height:100vh; height:100dvh;
     max-width:none; max-height:none; background:#10141a; color:#f4f4f5; overflow:hidden;
 }
 #mr-synoptic-zoom .mr-dialog::backdrop { background:#10141a; }
 #mr-synoptic-zoom .mr-dialog[open] { display:flex; flex-direction:column; }
 #mr-synoptic-zoom .mr-dialog .mr-viewer { display:flex; flex:1; min-height:0; flex-direction:column; }
 #mr-synoptic-zoom .mr-dialog .mr-viewport { flex:1; min-height:0; aspect-ratio:auto; border-radius:0; }
-@media (max-width:480px) {
-    #mr-synoptic-zoom .mr-full { margin-left:0; }
-    #mr-synoptic-zoom .mr-tools { gap:8px; }
-}
 </style>
 <div id="mr-synoptic-zoom">
     <div class="mr-anchor">
         <div class="mr-viewer">
-            <div class="mr-tools" role="group" aria-label="Zoom de la carte synoptique">
-                <button type="button" class="mr-btn mr-step" data-action="minus" aria-label="Dézoomer" disabled>−</button>
-                <span class="mr-percent" aria-live="polite">100 %</span>
-                <button type="button" class="mr-btn mr-step" data-action="plus" aria-label="Zoomer">+</button>
-                <button type="button" class="mr-btn mr-reset" data-action="reset" disabled>Vue complète</button>
-                <button type="button" class="mr-btn mr-full" data-action="fullscreen" aria-label="Plein écran"><span aria-hidden="true">⛶</span><span class="mr-full-label">Plein écran</span></button>
-            </div>
-            <div class="mr-viewport" tabindex="0" aria-label="Carte synoptique. Utilisez les boutons de zoom, puis faites glisser la carte pour la déplacer.">
+            <div class="mr-viewport" tabindex="0" aria-label="Carte synoptique. Touchez pour ouvrir en plein écran, pincez ou touchez deux fois pour zoomer, puis faites glisser pour déplacer. Au clavier : Entrée, plus, moins, zéro.">
                 <img alt="Carte synoptique européenne à 12h00" draggable="false" src="data:image/png;base64,__PNG_BASE64__">
             </div>
         </div>
@@ -1206,15 +1188,17 @@ def render_synoptic_zoom(image_bytes: bytes) -> None:
     root.dataset.initialized = 'true';
     const anchor=root.querySelector('.mr-anchor'), viewer=root.querySelector('.mr-viewer');
     const view=root.querySelector('.mr-viewport'), img=view.querySelector('img');
-    const pct=root.querySelector('.mr-percent');
-    const minus=root.querySelector('[data-action="minus"]'), plus=root.querySelector('[data-action="plus"]');
-    const reset=root.querySelector('[data-action="reset"]'), full=root.querySelector('[data-action="fullscreen"]');
-    const fullLabel=full.querySelector('.mr-full-label');
     const dialog=document.createElement('dialog');
     dialog.className='mr-dialog';
     dialog.setAttribute('aria-label','Carte synoptique en plein écran');
+    const close=document.createElement('button');
+    close.className='mr-close'; close.type='button'; close.textContent='×';
+    close.setAttribute('aria-label','Quitter le plein écran');
+    close.addEventListener('click',()=>dialog.close());
+    dialog.appendChild(close);
     root.appendChild(dialog);
     let z=1, x=0, y=0, bw=0, bh=0, pointers=new Map(), gesture=null;
+    let tapStart=null, pendingTap=null, tapTimer=null;
     const clamp=(v,a,b)=>Math.max(a,Math.min(v,b));
     function measure(){
         const ratio=(img.naturalWidth && img.naturalHeight) ? img.naturalWidth/img.naturalHeight : 16/9;
@@ -1227,8 +1211,6 @@ def render_synoptic_zoom(image_bytes: bytes) -> None:
         y=clamp(y,-Math.max(0,(bh*z-h)/2),Math.max(0,(bh*z-h)/2));
         img.style.width=bw+'px'; img.style.height=bh+'px';
         img.style.transform='translate(-50%,-50%) translate('+x+'px,'+y+'px) scale('+z+')';
-        pct.textContent=Math.round(z*100)+' %'; minus.disabled=z<=1; plus.disabled=z>=5;
-        reset.disabled=z<=1 && x===0 && y===0;
         view.classList.toggle('zoomed',z>1);
     }
     function zoom(next,cx=view.clientWidth/2,cy=view.clientHeight/2){
@@ -1238,27 +1220,41 @@ def render_synoptic_zoom(image_bytes: bytes) -> None:
         if(z===1){x=0;y=0} draw();
     }
     function resetView(){z=1;x=0;y=0;draw()}
-    minus.addEventListener('click',()=>zoom(z-.25));
-    plus.addEventListener('click',()=>zoom(z+.25));
-    reset.addEventListener('click',resetView);
+    function clearTap(){
+        if(tapTimer!==null){clearTimeout(tapTimer);tapTimer=null}
+        pendingTap=null;
+    }
     function restore(){
+        clearTap();
         if(viewer.parentNode===dialog) anchor.appendChild(viewer);
         anchor.style.minHeight='';
-        fullLabel.textContent='Plein écran'; full.setAttribute('aria-label','Plein écran');
+        view.focus({preventScroll:true});
         requestAnimationFrame(measure);
     }
-    full.addEventListener('click',()=>{
-        if(dialog.open){ dialog.close(); return; }
+    function openFullscreen(){
+        if(dialog.open)return;
+        clearTap();
         // L'ancre conserve la place de l'image dans le bulletin.
         anchor.style.minHeight=anchor.clientHeight+'px';
         dialog.appendChild(viewer);
         try{
             dialog.showModal();
-            fullLabel.textContent='Réduire';full.setAttribute('aria-label','Quitter le plein écran');
             requestAnimationFrame(measure);
         }catch(e){restore()}
-    });
+    }
     dialog.addEventListener('close',restore);
+    function tap(p){
+        const now=Date.now();
+        if(pendingTap && now-pendingTap.time<=350 && Math.hypot(p.x-pendingTap.x,p.y-pendingTap.y)<=36){
+            clearTap();zoom(z===1?2:1,p.x,p.y);return;
+        }
+        clearTap();
+        pendingTap={...p,time:now};
+        tapTimer=setTimeout(()=>{
+            pendingTap=null;tapTimer=null;
+            if(!dialog.open)openFullscreen();
+        },350);
+    }
     function pt(e){const r=view.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}}
     function startGesture(){
         const values=[...pointers.values()];
@@ -1270,13 +1266,19 @@ def render_synoptic_zoom(image_bytes: bytes) -> None:
     }
     view.addEventListener('pointerdown',e=>{
         if(e.pointerType==='mouse' && e.button!==0)return;
-        pointers.set(e.pointerId,pt(e));
+        const p=pt(e);
+        if(!pointers.size){
+            if(tapTimer!==null){clearTimeout(tapTimer);tapTimer=null}
+            tapStart={id:e.pointerId,x:p.x,y:p.y,time:Date.now()};
+        }else{tapStart=null;clearTap()}
+        pointers.set(e.pointerId,p);
         if(view.setPointerCapture) view.setPointerCapture(e.pointerId);
         startGesture();view.classList.toggle('dragging',z>1);
     });
     view.addEventListener('pointermove',e=>{
         if(!pointers.has(e.pointerId))return;
         const cur=pt(e);pointers.set(e.pointerId,cur);
+        if(tapStart && Math.hypot(cur.x-tapStart.x,cur.y-tapStart.y)>8){tapStart=null;clearTap()}
         if(gesture?.kind==='pinch' && pointers.size>=2){
             const [a,b]=[...pointers.values()],mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
             const nz=clamp(gesture.initialZ*Math.hypot(a.x-b.x,a.y-b.y)/gesture.distance,1,5);
@@ -1289,11 +1291,27 @@ def render_synoptic_zoom(image_bytes: bytes) -> None:
             gesture.last=cur;
         }
     });
-    function end(e){pointers.delete(e.pointerId);startGesture();if(!pointers.size)view.classList.remove('dragging')}
+    function end(e){
+        if(!pointers.has(e.pointerId))return;
+        const p=pt(e);
+        const tapped=e.type==='pointerup' && tapStart && tapStart.id===e.pointerId &&
+            pointers.size===1 && Date.now()-tapStart.time<500 &&
+            Math.hypot(p.x-tapStart.x,p.y-tapStart.y)<=8;
+        pointers.delete(e.pointerId);
+        if(!pointers.size){view.classList.remove('dragging');tapStart=null}
+        startGesture();
+        if(tapped)tap(p);
+        else if(!pointers.size)clearTap();
+    }
     view.addEventListener('pointerup',end);view.addEventListener('pointercancel',end);view.addEventListener('lostpointercapture',end);
-    view.addEventListener('dblclick',e=>{const p=pt(e);zoom(z===1?2:1,p.x,p.y)});
+    view.addEventListener('wheel',e=>{
+        if(e.ctrlKey || e.metaKey){
+            e.preventDefault();const p=pt(e);zoom(z*Math.exp(-e.deltaY*.008),p.x,p.y);
+        }
+    },{passive:false});
     view.addEventListener('keydown',e=>{
-        if(e.key==='+' || e.key==='='){e.preventDefault();zoom(z+.25)}
+        if(e.key==='Enter' || e.key===' '){e.preventDefault();if(dialog.open)dialog.close();else openFullscreen()}
+        else if(e.key==='+' || e.key==='='){e.preventDefault();zoom(z+.25)}
         else if(e.key==='-'){e.preventDefault();zoom(z-.25)}
         else if(e.key==='0'){e.preventDefault();resetView()}
         else if(z>1 && ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){
