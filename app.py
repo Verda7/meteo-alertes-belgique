@@ -1155,7 +1155,7 @@ def render_synoptic_zoom(image_bytes: bytes) -> None:
 }
 #mr-synoptic-zoom .mr-close:focus-visible { outline:2px solid #5597de; outline-offset:2px; }
 #mr-synoptic-zoom .mr-viewport { width:100%; aspect-ratio:16/9; overflow:hidden; position:relative; border-radius:9px;
-    background:#081a31; cursor:zoom-in; touch-action:none; isolation:isolate; user-select:none; -webkit-user-select:none; }
+    background:#081a31; cursor:zoom-in; touch-action:none; overscroll-behavior:contain; isolation:isolate; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
 #mr-synoptic-zoom .mr-viewport.zoomed { cursor:grab; }
 #mr-synoptic-zoom .mr-viewport.dragging { cursor:grabbing; }
 #mr-synoptic-zoom .mr-viewport img {
@@ -1198,7 +1198,7 @@ def render_synoptic_zoom(image_bytes: bytes) -> None:
     dialog.appendChild(close);
     root.appendChild(dialog);
     let z=1, x=0, y=0, bw=0, bh=0, pointers=new Map(), gesture=null;
-    let tapStart=null, pendingTap=null, tapTimer=null;
+    let tapStart=null, pendingTap=null, tapTimer=null, lastTouchAt=-Infinity;
     const clamp=(v,a,b)=>Math.max(a,Math.min(v,b));
     function measure(){
         const ratio=(img.naturalWidth && img.naturalHeight) ? img.naturalWidth/img.naturalHeight : 16/9;
@@ -1264,21 +1264,14 @@ def render_synoptic_zoom(image_bytes: bytes) -> None:
         }else if(values.length===1){gesture={kind:'drag',last:values[0]};}
         else gesture=null;
     }
-    view.addEventListener('pointerdown',e=>{
-        if(e.pointerType==='mouse' && e.button!==0)return;
-        const p=pt(e);
+    function beginContact(id,p){
         if(!pointers.size){
             if(tapTimer!==null){clearTimeout(tapTimer);tapTimer=null}
-            tapStart={id:e.pointerId,x:p.x,y:p.y,time:Date.now()};
+            tapStart={id,x:p.x,y:p.y,time:Date.now()};
         }else{tapStart=null;clearTap()}
-        pointers.set(e.pointerId,p);
-        if(view.setPointerCapture) view.setPointerCapture(e.pointerId);
-        startGesture();view.classList.toggle('dragging',z>1);
-    });
-    view.addEventListener('pointermove',e=>{
-        if(!pointers.has(e.pointerId))return;
-        const cur=pt(e);pointers.set(e.pointerId,cur);
-        if(tapStart && Math.hypot(cur.x-tapStart.x,cur.y-tapStart.y)>8){tapStart=null;clearTap()}
+        pointers.set(id,p);startGesture();view.classList.toggle('dragging',z>1);
+    }
+    function updateGesture(){
         if(gesture?.kind==='pinch' && pointers.size>=2){
             const [a,b]=[...pointers.values()],mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
             const nz=clamp(gesture.initialZ*Math.hypot(a.x-b.x,a.y-b.y)/gesture.distance,1,5);
@@ -1286,24 +1279,95 @@ def render_synoptic_zoom(image_bytes: bytes) -> None:
             x=(mx-vx)-(gesture.midX-vx-gesture.initialX)*ratio;
             y=(my-vy)-(gesture.midY-vy-gesture.initialY)*ratio;z=nz;
             if(z===1){x=0;y=0}draw();
-        }else if(gesture?.kind==='drag'){
+        }else if(gesture?.kind==='drag' && pointers.size===1){
+            const cur=[...pointers.values()][0];
             if(z>1){x+=cur.x-gesture.last.x;y+=cur.y-gesture.last.y;draw()}
             gesture.last=cur;
         }
-    });
-    function end(e){
-        if(!pointers.has(e.pointerId))return;
-        const p=pt(e);
-        const tapped=e.type==='pointerup' && tapStart && tapStart.id===e.pointerId &&
+    }
+    function updateContact(id,p){
+        if(!pointers.has(id))return;
+        if(tapStart && tapStart.id===id && Math.hypot(p.x-tapStart.x,p.y-tapStart.y)>8){tapStart=null;clearTap()}
+        pointers.set(id,p);
+    }
+    function endContact(id,p,allowTap){
+        if(!pointers.has(id))return;
+        const tapped=allowTap && tapStart && tapStart.id===id &&
             pointers.size===1 && Date.now()-tapStart.time<500 &&
             Math.hypot(p.x-tapStart.x,p.y-tapStart.y)<=8;
-        pointers.delete(e.pointerId);
+        pointers.delete(id);
         if(!pointers.size){view.classList.remove('dragging');tapStart=null}
         startGesture();
         if(tapped)tap(p);
         else if(!pointers.size)clearTap();
     }
-    view.addEventListener('pointerup',end);view.addEventListener('pointercancel',end);view.addEventListener('lostpointercapture',end);
+
+    // iOS/iPadOS : écouter directement les événements Touch, sans dépendre de
+    // la capture des Pointer Events (qui peut être interrompue par Safari).
+    function stopNativeTouch(e){
+        lastTouchAt=Date.now();
+        if(e.cancelable)e.preventDefault();
+    }
+    // changedTouches contient les contacts qui commencent ou se terminent.
+    // Les identifiants sont stables, même lorsque l'utilisateur lève un doigt.
+    view.addEventListener('touchstart',e=>{
+        stopNativeTouch(e);
+        for(const t of Array.from(e.changedTouches)) beginContact('t'+t.identifier,pt(t));
+    },{passive:false});
+    view.addEventListener('touchmove',e=>{
+        stopNativeTouch(e);
+        // Mettre à jour tous les doigts avant de calculer le zoom, en une fois.
+        for(const t of Array.from(e.touches)) updateContact('t'+t.identifier,pt(t));
+        updateGesture();
+    },{passive:false});
+    view.addEventListener('touchend',e=>{
+        stopNativeTouch(e);
+        for(const t of Array.from(e.changedTouches)) endContact('t'+t.identifier,pt(t),true);
+    },{passive:false});
+    view.addEventListener('touchcancel',e=>{
+        stopNativeTouch(e);
+        // Annuler un geste interrompu sans déclencher le plein écran.
+        tapStart=null;clearTap();
+        for(const t of Array.from(e.changedTouches)) endContact('t'+t.identifier,pt(t),false);
+    },{passive:false});
+    // Safari expose aussi des événements de geste propriétaires. Empêcher leur
+    // zoom de page natif ; la carte est déjà agrandie par les événements Touch.
+    let safariGesture=null;
+    const nativeGesture=e=>{if(e.cancelable)e.preventDefault()};
+    view.addEventListener('gesturestart',e=>{
+        nativeGesture(e);
+        // Certains trackpads Apple produisent un geste sans événement Touch.
+        safariGesture=Date.now()-lastTouchAt>700 && !pointers.size ?
+            {z,p:Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)?pt(e):{x:view.clientWidth/2,y:view.clientHeight/2}} : null;
+    },{passive:false});
+    view.addEventListener('gesturechange',e=>{
+        nativeGesture(e);
+        if(safariGesture && Date.now()-lastTouchAt>700 && !pointers.size && Number.isFinite(e.scale)){
+            zoom(safariGesture.z*e.scale,safariGesture.p.x,safariGesture.p.y);
+        }
+    },{passive:false});
+    view.addEventListener('gestureend',e=>{nativeGesture(e);safariGesture=null},{passive:false});
+
+    // Les Pointer Events restent réservés à la souris et au stylet.
+    // Ignorer également les événements souris synthétiques juste après un toucher.
+    const realPointer=e=>e.pointerType!=='touch' &&
+        !(e.pointerType==='mouse' && Date.now()-lastTouchAt<700);
+    view.addEventListener('pointerdown',e=>{
+        if(!realPointer(e) || (e.pointerType==='mouse' && e.button!==0))return;
+        beginContact('p'+e.pointerId,pt(e));
+        if(view.setPointerCapture){try{view.setPointerCapture(e.pointerId)}catch(_){}}
+    });
+    view.addEventListener('pointermove',e=>{
+        if(!realPointer(e) || !pointers.has('p'+e.pointerId))return;
+        updateContact('p'+e.pointerId,pt(e));updateGesture();
+    });
+    function endPointer(e){
+        if(e.pointerType==='touch')return;
+        endContact('p'+e.pointerId,pt(e),e.type==='pointerup');
+    }
+    view.addEventListener('pointerup',endPointer);
+    view.addEventListener('pointercancel',endPointer);
+    view.addEventListener('lostpointercapture',endPointer);
     view.addEventListener('wheel',e=>{
         if(e.ctrlKey || e.metaKey){
             e.preventDefault();const p=pt(e);zoom(z*Math.exp(-e.deltaY*.008),p.x,p.y);
