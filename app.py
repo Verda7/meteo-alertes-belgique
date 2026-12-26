@@ -1175,7 +1175,7 @@ var view=document.getElementById("map"), image=document.getElementById("image");
 var scale=1, offsetX=0, offsetY=0, baseW=0, baseH=0, mapRatio=16/9;
 var activeTouches=[], touchMode=null, touchTap=null, lastTap=null, lastTouchAt=-Infinity;
 var mouseDrag=null, safariGesture=null, currentImage=null, lastHeight=-1;
-var MAX=15;
+var MAX=30;
 function clamp(v,min,max){return Math.max(min,Math.min(max,v));}
 function post(type,data){
   if(window.parent!==window)window.parent.postMessage(Object.assign({isStreamlitMessage:true,type:type},data),"*");
