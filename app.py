@@ -71,7 +71,7 @@ PARAMS = {
 EVENTS = [
     ('gel','❄️','Gel de l’air'),('gel_sol','❄️','Gel au sol'),
     ('verglas','🧊',ICE_RISK_LABEL),
-    ('neige','🌨️','Neige'),('vent','💨','Vent violent'),
+    ('neige','🌨️','Neige'),('vent','💨','Vent'),
     ('pluie','🌧️','Fortes pluies'),('orage','⛈️','Orages'),
     ('brouillard','🌫️','Brouillard'),
 ]
@@ -742,7 +742,10 @@ def event_from_frame(df):
     wet=(rain.fillna(0)>0.05) | (rh>=92)
     result['verglas']=pd.Series(0,index=x.index,dtype=int).mask((temp<=1)&wet,1).mask((temp<=0)&wet,2).mask((temp<=-2)&(rain.fillna(0)>0.05),3).mask(codes.isin([56,57,66,67]),3)
     result['neige']=pd.Series(0,index=x.index,dtype=int).mask(snow>0,1).mask(snow>=0.5,2).mask(snow>=2,3).mask(snow>=5,4)
-    result['vent']=pd.Series(0,index=x.index,dtype=int).mask(gust>=60,1).mask(gust>=75,2).mask(gust>=90,3).mask(gust>=110,4)
+    result['vent'] = (pd.Series(0, index=x.index, dtype=int)
+                      .mask(gust >= 70, 2)
+                      .mask(gust >= 90, 3)
+                      .mask(gust >= 110, 4))
     result['orage']=pd.Series(0,index=x.index,dtype=int).mask(codes.isin([95,96,97,99]),2).mask(codes.isin([96,97,99]),3)
     result['brouillard'] = fog_levels(x)
     return result
@@ -807,8 +810,9 @@ def level_name(key, level):
 
 def badge(key, level):
     label = level_name(key, level)
-    klass=['none','low','mid','high','extreme'][level]
-    return f'<span class="pill pill-{klass}">{label}</span>'
+    klass = ['none', 'low', 'mid', 'high', 'extreme'][level]
+    color_class = f'day-alert-chip--{level}' if key == 'vent' and level else f'pill-{klass}'
+    return f'<span class="pill {color_class}">{label}</span>'
 
 
 def short_time(t):return pd.Timestamp(t).strftime('%d/%m %Hh')
@@ -826,7 +830,7 @@ def card(key,emoji,title,items,available):
           'gel_sol':'Température de surface du sol. ' + FROST_CRITERIA,
           'verglas':'Risque indicatif de surfaces glissantes ; pas une prévision directe de température de chaussée.',
           'neige':'Chutes de neige prévues par au moins un modèle.',
-          'vent':'Rafales pouvant devenir dangereuses.',
+          'vent':'Rafales prévues par au moins un modèle. Jaune dès 70 km/h, orange dès 90 km/h et rouge dès 110 km/h.',
           'pluie':'Seuil local atteint à partir de 20 mm en 1 h ou 6 h, ou 25 mm en 24 h.',
           'orage':'Signal orageux basé sur les codes météo disponibles ; pas une analyse CAPE/CIN.',
           'brouillard':'Visibilité prévue si disponible ; sinon signal indicatif basé sur humidité, point de rosée et nuages bas.'}[key]
