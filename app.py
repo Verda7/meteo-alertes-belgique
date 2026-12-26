@@ -198,7 +198,10 @@ CSS = '''
     overflow-x:auto;
 }
 @media (max-width:480px) {
-    .forecast-trend-bar .forecast-trend-max { display:none }
+    .forecast-trend-bar > span {
+        font-size:min(1.125rem,3.6vw);
+        font-size:min(1.125rem,4cqi);
+    }
 }
 .note{font-size:12px;opacity:.75;line-height:1.6}
 @media(max-width:650px), (max-width:950px) and (pointer:coarse){
@@ -1431,8 +1434,7 @@ def style_forecast_trend_bars(forecast_text: str) -> str:
         flags=re.IGNORECASE,
     )
     return pattern.sub(
-        r'<div class="forecast-trend-bar"><span>\g<metrics>'
-        r'<span class="forecast-trend-max"> max.</span>\g<gust></span></div>',
+        r'<div class="forecast-trend-bar"><span>\g<metrics> max.\g<gust></span></div>',
         forecast_text,
     )
 
