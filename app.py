@@ -183,6 +183,23 @@ CSS = '''
 .mini{border:1px solid rgba(135,153,176,.25);border-radius:15px;padding:15px 14px;background:rgba(125,144,166,.06);min-height:108px}
 .mini .label{font-size:12px;opacity:.72}.mini .value{font-size:clamp(21px,4vw,28px);font-weight:850;margin:7px 0 3px}.mini .hint{font-size:11px;opacity:.65}
 .section{font-weight:800;font-size:19px;margin:19px 0 12px}
+.forecast-trend-bar { margin:0 0 10px; container-type:inline-size }
+.forecast-trend-bar > span {
+    display:block;
+    box-sizing:border-box;
+    padding:6px clamp(4px,1.4cqi,10px);
+    border:1px solid rgba(128,128,128,.55);
+    border-radius:4px;
+    background:rgba(128,128,128,.09);
+    font-size:min(1.125rem,3.8vw);
+    font-size:min(1.125rem,4.35cqi);
+    line-height:1.4;
+    white-space:nowrap;
+    overflow-x:auto;
+}
+@media (max-width:480px) {
+    .forecast-trend-bar .forecast-trend-max { display:none }
+}
 .note{font-size:12px;opacity:.75;line-height:1.6}
 @media(max-width:650px), (max-width:950px) and (pointer:coarse){
     [data-testid="stMainBlockContainer"],.block-container{padding:2.3rem 10px 2rem!important}
@@ -1403,6 +1420,23 @@ def render_synoptic_zoom(image_bytes: bytes) -> None:
     )
 
 
+def style_forecast_trend_bars(forecast_text: str) -> str:
+    """Appliquer la présentation commune aux lignes Min. / Max. / Rafales du bulletin."""
+    pattern = re.compile(
+        r'<div\b[^>]*>\s*<span\b[^>]*>'
+        r'(?P<metrics>\s*Min\.[^<]*<strong>[^<]+</strong>\s*\|\s*'
+        r'Max\.[^<]*<strong>[^<]+</strong>\s*\|\s*'
+        r'Rafales)(?:\s+max\.)?(?P<gust>[^<]*<strong>[^<]+</strong>\s*)'
+        r'</span>\s*</div>',
+        flags=re.IGNORECASE,
+    )
+    return pattern.sub(
+        r'<div class="forecast-trend-bar"><span>\g<metrics>'
+        r'<span class="forecast-trend-max"> max.</span>\g<gust></span></div>',
+        forecast_text,
+    )
+
+
 def render_public_forecast(forecast_text: str) -> None:
     """Insérer uniquement la carte validée de midi correspondant au bulletin du jour."""
     forecast_text = remove_temperature_frame(forecast_text)
@@ -1418,6 +1452,8 @@ def render_public_forecast(forecast_text: str) -> None:
         else:
             st.info('Aucun bulletin publié pour le moment.')
         return
+
+    forecast_text = style_forecast_trend_bars(forecast_text)
 
     # Les bulletins mis en forme sont datés et le titre peut être sur une autre ligne.
     # Ne jamais afficher une carte ancienne ou une carte du jour avec le bulletin d'hier.
