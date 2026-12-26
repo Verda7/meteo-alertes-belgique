@@ -1158,20 +1158,27 @@ html,body{width:100%;margin:0;padding:0;overflow:hidden;background:transparent}
 #map.zoomed{cursor:grab}
 #map.dragging{cursor:grabbing}
 #map:focus-visible{outline:2px solid #5597de;outline-offset:-2px}
-#map img{display:block;position:absolute;top:50%;left:50%;width:100%;height:auto;max-width:none;transform-origin:center;
-  transform:translate(-50%,-50%);will-change:transform;touch-action:none;user-select:none;-webkit-user-select:none;
-  -webkit-user-drag:none;-webkit-touch-callout:none}
+#map canvas{display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#map img{display:block;position:absolute;top:0;left:0;max-width:none;touch-action:none;user-select:none;
+  -webkit-user-select:none;-webkit-user-drag:none;-webkit-touch-callout:none}
+#map [hidden]{display:none!important}
 #map img:not([src]){visibility:hidden}
 </style>
 </head>
 <body>
 <div id="map" role="region" tabindex="0" aria-label="Carte synoptique. Écartez deux doigts pour zoomer, rapprochez-les pour dézoomer, ou touchez deux fois. Déplacez la carte avec un doigt.">
-  <img id="image" alt="Carte synoptique européenne à 12h00" draggable="false">
+  <canvas id="surface" role="img" aria-label="Carte synoptique européenne à 12h00"></canvas>
+  <img id="image" alt="" aria-hidden="true" hidden draggable="false">
 </div>
 <script>
 (function(){
 "use strict";
-var view=document.getElementById("map"), image=document.getElementById("image");
+var view=document.getElementById("map"), image=document.getElementById("image"), surface=document.getElementById("surface");
+var ctx=surface.getContext("2d",{alpha:false}), drawPending=false;
+// In the unlikely event that Canvas is unavailable, the original image is laid out
+// at the actual zoomed dimensions (never magnified using a CSS transform).
+if(!ctx){surface.hidden=true;image.hidden=false;image.removeAttribute("aria-hidden");image.alt="Carte synoptique européenne à 12h00";}
 var scale=1, offsetX=0, offsetY=0, baseW=0, baseH=0, mapRatio=16/9;
 var activeTouches=[], touchMode=null, touchTap=null, lastTap=null, lastTouchAt=-Infinity;
 var mouseDrag=null, safariGesture=null, currentImage=null, lastHeight=-1;
@@ -1184,13 +1191,46 @@ function setFrameHeight(){
   var h=Math.ceil(view.getBoundingClientRect().height);
   if(h>0&&h!==lastHeight){lastHeight=h;post("streamlit:setFrameHeight",{height:h});}
 }
+function paintViewport(){
+  drawPending=false;
+  var w=view.clientWidth,h=view.clientHeight;
+  if(!w||!h||!baseW||!baseH)return;
+  var dw=baseW*scale,dh=baseH*scale;
+  var left=(w-dw)/2+offsetX,top=(h-dh)/2+offsetY;
+  if(!ctx){
+    image.style.left=left+"px";image.style.top=top+"px";
+    image.style.width=dw+"px";image.style.height=dh+"px";
+    return;
+  }
+  // Physical screen pixels, with a conservative 4096-pixel backing-store limit
+  // for WebKit. Only the visible area is allocated, even at maximum zoom.
+  var ratio=Math.min(Math.max(1,window.devicePixelRatio||1),4096/w,4096/h);
+  var bw=Math.max(1,Math.round(w*ratio)),bh=Math.max(1,Math.round(h*ratio));
+  if(surface.width!==bw)surface.width=bw;
+  if(surface.height!==bh)surface.height=bh;
+  ctx.setTransform(bw/w,0,0,bh/h,0,0);
+  ctx.fillStyle="#081a31";ctx.fillRect(0,0,w,h);
+  if(!image.complete||!image.naturalWidth||!image.naturalHeight)return;
+  // Crop directly from the decoded original PNG, never from a reduced preview.
+  var x0=Math.max(0,left),y0=Math.max(0,top),x1=Math.min(w,left+dw),y1=Math.min(h,top+dh);
+  if(x1<=x0||y1<=y0)return;
+  var iw=image.naturalWidth,ih=image.naturalHeight;
+  var sx=clamp((x0-left)*iw/dw,0,iw),sy=clamp((y0-top)*ih/dh,0,ih);
+  var sw=clamp((x1-x0)*iw/dw,0,iw-sx),sh=clamp((y1-y0)*ih/dh,0,ih-sy);
+  if(sw<=0||sh<=0)return;
+  ctx.imageSmoothingEnabled=true;
+  // High-quality reduction but a restrained linear interpolation for enlarged
+  // pixels, preserving the legibility of the source map's small text/lines.
+  ctx.imageSmoothingQuality=(bw/w*(x1-x0)>sw||bh/h*(y1-y0)>sh)?"low":"high";
+  ctx.drawImage(image,sx,sy,sw,sh,x0,y0,x1-x0,y1-y0);
+}
 function draw(){
   var w=view.clientWidth,h=view.clientHeight;
   var limitX=Math.max(0,(baseW*scale-w)/2),limitY=Math.max(0,(baseH*scale-h)/2);
   offsetX=clamp(offsetX,-limitX,limitX);offsetY=clamp(offsetY,-limitY,limitY);
-  image.style.width=baseW+"px";image.style.height=baseH+"px";
-  image.style.transform="translate(-50%,-50%) translate3d("+offsetX+"px,"+offsetY+"px,0) scale("+scale+")";
   view.classList.toggle("zoomed",scale>1.001);
+  // Coalesce multiple touch events into a single native-resolution redraw.
+  if(!drawPending){drawPending=true;window.requestAnimationFrame(paintViewport);}
 }
 function measure(){
   var w=view.clientWidth,h=view.clientHeight;
