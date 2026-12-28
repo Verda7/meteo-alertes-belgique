@@ -207,8 +207,9 @@ CSS = '''
        (min-width:600px) and (min-height:600px) and (pointer:coarse) {
     .forecast-trend-bar > span {
         max-width:34rem;
-        padding:4px 10px;
-        font-size:1.0625rem;
+        padding:3px 10px;
+        font-size:1rem;
+        line-height:1.35;
     }
 }
 .note{font-size:12px;opacity:.75;line-height:1.6}
