@@ -203,6 +203,14 @@ CSS = '''
         font-size:min(1.125rem,4cqi);
     }
 }
+@media (min-width:700px) and (hover:hover) and (pointer:fine),
+       (min-width:600px) and (min-height:600px) and (pointer:coarse) {
+    .forecast-trend-bar > span {
+        max-width:34rem;
+        padding:4px 10px;
+        font-size:1.0625rem;
+    }
+}
 .note{font-size:12px;opacity:.75;line-height:1.6}
 @media(max-width:650px), (max-width:950px) and (pointer:coarse){
     [data-testid="stMainBlockContainer"],.block-container{padding:2.3rem 10px 2rem!important}
