@@ -776,7 +776,6 @@ def event_from_frame(df):
                       .mask(gust >= 90, 3)
                       .mask(gust >= 110, 4))
     result['orage']=pd.Series(0,index=x.index,dtype=int).mask(codes.isin([95,96,97,99]),2).mask(codes.isin([96,97,99]),3)
-    result['brouillard'] = fog_levels(x)
     return result
 
 
@@ -818,10 +817,39 @@ def heavy_rain_levels(frame):
     return levels.reindex(frame.time).set_axis(frame.index)
 
 
+def local_fog_levels(datasets):
+    candidates = {}
+    votes = pd.DatetimeIndex([])
+    one_hour = pd.Timedelta(hours=1)
+    for model, frame in datasets.items():
+        visibility = frame['visibility']
+        measured = visibility.ge(0) & visibility.lt(300)
+        explicit_fog = frame['code'].isin([45, 48])
+        dry = frame['rain'].fillna(0).le(0.1) & frame['snow'].fillna(0).le(0.1)
+        evidence = (measured & (dry | explicit_fog)) | (visibility.isna() & explicit_fog)
+        levels = fog_levels(frame).where(evidence, 0)
+        times = pd.DatetimeIndex(frame['time'])
+        measured_hours = times[measured & evidence].unique()
+        persistent = times.isin(measured_hours) & (
+            times.isin(measured_hours + one_hour) | times.isin(measured_hours - one_hour)
+        )
+        candidates[model] = (levels, times, persistent)
+        signal_times = times[levels.gt(0)].unique()
+        votes = votes.append(signal_times) if len(votes) else signal_times
+
+    agreement = votes[votes.duplicated()].unique()
+    return {
+        model: levels.where(levels.ge(2) | persistent | times.isin(agreement), 0)
+        for model, (levels, times, persistent) in candidates.items()
+    }
+
+
 def analyze(datasets, rain_datasets):
     events={k:[] for k,_,_ in EVENTS}
+    fog_by_model = local_fog_levels(datasets)
     for model,df in datasets.items():
         lv=event_from_frame(df)
+        lv['brouillard'] = fog_by_model[model]
         for key, levels in lv.items():
             for item in segments(df, levels):
                 events[key].append({'model': model, **item})
@@ -862,7 +890,7 @@ def card(key,emoji,title,items,available):
           'vent':'Rafales prévues par au moins un modèle. Jaune dès 70 km/h, orange dès 90 km/h et rouge dès 110 km/h.',
           'pluie':'Seuil local atteint à partir de 20 mm en 1 h ou 6 h, ou 25 mm en 24 h.',
           'orage':'Signal orageux basé sur les codes météo disponibles ; pas une analyse CAPE/CIN.',
-          'brouillard':'Visibilité prévue si disponible ; sinon signal indicatif basé sur humidité, point de rosée et nuages bas.'}[key]
+          'brouillard':'Vigilance fondée sur la visibilité prévue ou un code de brouillard confirmé par plusieurs modèles.'}[key]
     st.markdown(f'''<div class="risk"><div class="top"><span class="name">{emoji} {title}</span>{badge(key, peak['level'])}</div>
     <div class="times">🕒 Début : <b>{short_time(start)}</b> &nbsp;·&nbsp; Pic : <b>{short_time(peak['peak_time'])}</b> &nbsp;·&nbsp; Fin : <b>{short_time(end)}</b></div>
     <div class="desc">{html.escape(desc)}<br>Modèles signalant le risque : {html.escape(', '.join(names))}.</div></div>''',unsafe_allow_html=True)
@@ -1571,8 +1599,9 @@ with vigilance_tab:
         )
         st.markdown(
             'Les cartes de risque indiquent la plage pendant laquelle au moins un modèle signale le phénomène '
-            'et l’heure du signal le plus marqué. Pour le brouillard, l’appli utilise la visibilité prévue '
-            'ou, à défaut, un indice fondé sur l’humidité, le point de rosée et les nuages bas. '
+            'et l’heure du signal le plus marqué. Pour le brouillard, un signal faible doit être confirmé '
+            'par deux modèles à la même heure ou par deux heures consécutives de visibilité prévue sous 300 m. '
+            'Une visibilité prévue sous 200 m peut déclencher une vigilance dès la première heure. '
             'Les avis officiels de l’IRM sont disponibles dans l’onglet **Alertes IRM**.'
         )
 
@@ -1584,7 +1613,7 @@ with vigilance_tab:
         if key == 'pluie':
             has_data = any(not heavy_rain_input(df).dropna().empty for df in rain_datasets.values())
         if key=='brouillard':
-            has_data=has_data or any(all(not series(df,c).empty for c in ('rh','dew','lowcloud')) for df in datasets.values())
+            has_data = has_data or any(not series(df, 'code').empty for df in datasets.values())
         card(key,emoji,title,alerts[key],has_data)
 
 with irm_tab:
