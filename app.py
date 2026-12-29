@@ -791,10 +791,11 @@ def segments(df,level_series):
         else:groups.append([i])
     out=[]
     for g in groups:
-        peak=max(int(level_series.iloc[i]) for i in g)
-        best=next(i for i in g if int(level_series.iloc[i])==peak)
+        levels = [int(level_series.iloc[i]) for i in g]
+        peak = max(levels)
+        best = g[levels.index(peak)]
         out.append({'start':df.time.iloc[g[0]],'end':df.time.iloc[g[-1]]+pd.Timedelta(hours=1),
-                    'peak_time':df.time.iloc[best],'level':peak})
+                    'peak_time':df.time.iloc[best],'level':peak,'varies':min(levels)<peak})
     return out
 
 
@@ -881,6 +882,17 @@ def card(key,emoji,title,items,available):
         st.markdown(f'<div class="risk"><div class="top"><span class="name">{emoji} {title}</span>{badge(key, 0)}</div><div class="desc">{label} sur la période sélectionnée.</div></div>',unsafe_allow_html=True)
         return
     peak=max(items,key=lambda v:v['level'])
+    displayed_peak = peak
+    if key == 'brouillard':
+        displayed_peak = min(
+            (item for item in items if item['level'] == peak['level'] and item['varies']),
+            key=lambda item: item['peak_time'],
+            default=None,
+        )
+    peak_markup = (
+        f" &nbsp;·&nbsp; Pic : <b>{short_time(displayed_peak['peak_time'])}</b>"
+        if displayed_peak is not None else ''
+    )
     start=min(i['start'] for i in items);end=max(i['end'] for i in items)
     names=sorted(set(i['model'] for i in items))
     desc={'gel':'Température de l’air à 2 m. ' + FROST_CRITERIA,
@@ -892,7 +904,7 @@ def card(key,emoji,title,items,available):
           'orage':'Signal orageux basé sur les codes météo disponibles ; pas une analyse CAPE/CIN.',
           'brouillard':'Vigilance fondée sur la visibilité prévue ou un code de brouillard confirmé par plusieurs modèles.'}[key]
     st.markdown(f'''<div class="risk"><div class="top"><span class="name">{emoji} {title}</span>{badge(key, peak['level'])}</div>
-    <div class="times">🕒 Début : <b>{short_time(start)}</b> &nbsp;·&nbsp; Pic : <b>{short_time(peak['peak_time'])}</b> &nbsp;·&nbsp; Fin : <b>{short_time(end)}</b></div>
+    <div class="times">🕒 Début : <b>{short_time(start)}</b>{peak_markup} &nbsp;·&nbsp; Fin : <b>{short_time(end)}</b></div>
     <div class="desc">{html.escape(desc)}<br>Modèles signalant le risque : {html.escape(', '.join(names))}.</div></div>''',unsafe_allow_html=True)
 
 
