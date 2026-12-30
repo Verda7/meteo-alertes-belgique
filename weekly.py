@@ -141,7 +141,7 @@ def weather_icon(symbol, label, asset=None, *, with_sun=False, faint_sun=False, 
     elif with_moon:
         symbol = (
             '<span class="moon-cloud larger-cloud" aria-hidden="true">'
-            f'<span>🌙</span><span style="width:78%;height:65%">{symbol}</span></span>'
+            f'<span>🌙</span><span style="width:78%;height:65%;bottom:10%">{symbol}</span></span>'
         )
     elif faint_sun:
         symbol = (
