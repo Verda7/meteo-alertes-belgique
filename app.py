@@ -1140,7 +1140,7 @@ render_live_day()
 def day_alert_markup(peaks):
     """Présentation des risques locaux, indépendamment du moteur de détection."""
     active = [
-        (label, level_name(key, peaks[key]).lower(), peaks[key])
+        ('Pluie' if key == 'pluie' else label, level_name(key, peaks[key]).lower(), peaks[key])
         for key, _, label in sorted(EVENTS, key=lambda event: -peaks.get(event[0], 0))
         if peaks.get(key, 0)
     ]
