@@ -108,7 +108,7 @@ def whole_degrees(value):
     return f'{rounded} °C'
 
 
-def weather_icon(symbol, label, asset=None, *, with_sun=False, faint_sun=False, show_label=False):
+def weather_icon(symbol, label, asset=None, *, with_sun=False, faint_sun=False):
     title = html.escape(label)
     partly_cloudy = asset == 'partiellement_nuageux'
     if partly_cloudy:
@@ -145,10 +145,7 @@ def weather_icon(symbol, label, asset=None, *, with_sun=False, faint_sun=False, 
             f'{symbol}</span>'
         )
         title += ' avec de timides éclaircies possibles'
-    icon = f'<span class="weather-icon" role="img" aria-label="{title}" title="{title}">{symbol}</span>'
-    if show_label:
-        return icon + f'<span class="period-feel">{title}</span>'
-    return icon
+    return f'<span class="weather-icon" role="img" aria-label="{title}" title="{title}">{symbol}</span>'
 
 
 DAY_SKY_LABELS = ('Ensoleillé', 'Peu nuageux', 'Partiellement nuageux', 'Très nuageux', 'Couvert')
@@ -372,14 +369,14 @@ def day_rain_icon(amounts, start, end, *, with_sun=False):
             asset = 'pluie_moderee'
         elif rain_label == 'forte':
             label = 'Pluie continue, parfois forte'
-        return weather_icon('🌧️', label, asset, show_label=True)
+        return weather_icon('🌧️', label, asset)
     if shower_hours.sum() > rain_hours.sum():
         label = f'Averses {shower_label}'
     elif shower_hours.any() and shower_hours.sum() == rain_hours.sum():
         label = 'Pluie et averses'
     else:
         label = f'Pluie {rain_label} par moments'
-    return weather_icon('🌧️', label, asset, with_sun=with_sun, show_label=True)
+    return weather_icon('🌧️', label, asset, with_sun=with_sun)
 
 
 def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representative=False,
