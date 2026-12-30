@@ -365,13 +365,21 @@ def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representati
             and not weather_codes.isin((*FREEZING_CODES, 71, 73, 75, 77, 85, 86, 95, 96, 99)).any()):
         amounts = preceding_hour_values(hours, start, end)
         snow = amounts.get('snow', pd.Series(0, index=amounts.index))
-        rain_peak = amounts['rain'].where(~snow.ge(0.1)).max()
-        # Use the same hourly intensity thresholds as the weekly summary.
-        rain_code = None
-        if rain_peak >= 4 and code not in (65, 82):
-            rain_code = 82 if code in (80, 81) else 65
+        rain = amounts['rain'].where(~snow.ge(0.1))
+        rain_peak = rain.max()
+        hour = pd.Timedelta(hours=1)
+        wet = rain.reindex(pd.date_range(start + hour, end, freq=hour)).ge(0.1)
+        # Multiple consecutive wet hours over most of the period merit a rain icon
+        # even when each hour on its own is classified as light rain.
+        persistent_rain = 2 * wet.sum() > len(wet) and wet.rolling(3).sum().eq(3).any()
+        if rain_peak >= 4 or code in (65, 82):
+            rain_code = 82 if code in (80, 81, 82) else 65
+        elif persistent_rain:
+            return weather_icon('🌧️', 'Pluie persistante', 'pluie_moderee')
         elif rain_peak >= 1 and (pd.isna(code) or code in (*dry_codes, 51, 53, 55, 61, 80)):
             rain_code = 81 if code == 80 else 63
+        else:
+            rain_code = None
         if rain_code is not None:
             asset, label = DAY_PERIOD_ICONS[rain_code]
             return weather_icon('🌧️', label, asset, with_sun=clear_spells)
