@@ -108,7 +108,7 @@ def whole_degrees(value):
     return f'{rounded} °C'
 
 
-def weather_icon(symbol, label, asset=None, *, with_sun=False, faint_sun=False):
+def weather_icon(symbol, label, asset=None, *, with_sun=False, faint_sun=False, show_label=False):
     title = html.escape(label)
     partly_cloudy = asset == 'partiellement_nuageux'
     if partly_cloudy:
@@ -145,7 +145,10 @@ def weather_icon(symbol, label, asset=None, *, with_sun=False, faint_sun=False):
             f'{symbol}</span>'
         )
         title += ' avec de timides éclaircies possibles'
-    return f'<span class="weather-icon" role="img" aria-label="{title}" title="{title}">{symbol}</span>'
+    icon = f'<span class="weather-icon" role="img" aria-label="{title}" title="{title}">{symbol}</span>'
+    if show_label:
+        return icon + f'<span class="period-feel">{title}</span>'
+    return icon
 
 
 DAY_SKY_LABELS = ('Ensoleillé', 'Peu nuageux', 'Partiellement nuageux', 'Très nuageux', 'Couvert')
@@ -336,6 +339,49 @@ def model_forecasts_rain(frame, start, end):
     ).any()
 
 
+def day_rain_icon(amounts, start, end, *, with_sun=False):
+    """Describe the form and intensity of rain during a card's full period."""
+    hour = pd.Timedelta(hours=1)
+    amounts = amounts.reindex(pd.date_range(start + hour, end, freq=hour))
+    snow = amounts.get('snow', pd.Series(0, index=amounts.index))
+    rain = amounts['rain'].where(~snow.ge(0.1))
+    codes = amounts['code'].where(~snow.ge(0.1))
+    wet = rain.ge(0.1) | codes.isin(DAY_RAIN_CODES)
+    if not wet.any():
+        return None
+
+    rain_codes = (51, 53, 55, 61, 63, 65)
+    shower_codes = (80, 81, 82)
+    liquid = amounts.reindex(columns=['liquid', 'showers'])
+    showers_dominate = liquid['showers'].ge(0.1) & liquid['showers'].gt(liquid['liquid'].fillna(0))
+    shower_hours = wet & (codes.isin(shower_codes) | (~codes.isin(rain_codes) & showers_dominate))
+    rain_hours = wet & ~shower_hours
+    continuous = 2 * rain_hours.sum() > len(wet) and rain_hours.rolling(3).sum().eq(3).any()
+
+    peak = rain.max()
+    if peak >= 4 or codes.isin((65, 82)).any():
+        asset, rain_label, shower_label = 'pluie_forte', 'forte', 'fortes'
+    elif peak >= 1 or codes.isin((63, 81)).any():
+        asset, rain_label, shower_label = 'pluie_moderee', 'modérée', 'modérées'
+    else:
+        asset, rain_label, shower_label = 'pluie_faible', 'faible', 'faibles'
+
+    if continuous:
+        label = 'Pluie continue'
+        if asset == 'pluie_faible':
+            asset = 'pluie_moderee'
+        elif rain_label == 'forte':
+            label = 'Pluie continue, parfois forte'
+        return weather_icon('🌧️', label, asset, show_label=True)
+    if shower_hours.sum() > rain_hours.sum():
+        label = f'Averses {shower_label}'
+    elif shower_hours.any() and shower_hours.sum() == rain_hours.sum():
+        label = 'Pluie et averses'
+    else:
+        label = f'Pluie {rain_label} par moments'
+    return weather_icon('🌧️', label, asset, with_sun=with_sun, show_label=True)
+
+
 def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representative=False,
                         station_style=False, full_period=False, model_frames=()):
     fog_count = 0 if fog is None else ((fog >= start) & (fog < end)).sum()
@@ -364,25 +410,9 @@ def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representati
             and (pd.isna(code) or code in dry_codes or code in DAY_RAIN_CODES)
             and not weather_codes.isin((*FREEZING_CODES, 71, 73, 75, 77, 85, 86, 95, 96, 99)).any()):
         amounts = preceding_hour_values(hours, start, end)
-        snow = amounts.get('snow', pd.Series(0, index=amounts.index))
-        rain = amounts['rain'].where(~snow.ge(0.1))
-        rain_peak = rain.max()
-        hour = pd.Timedelta(hours=1)
-        wet = rain.reindex(pd.date_range(start + hour, end, freq=hour)).ge(0.1)
-        # Multiple consecutive wet hours over most of the period merit a rain icon
-        # even when each hour on its own is classified as light rain.
-        persistent_rain = 2 * wet.sum() > len(wet) and wet.rolling(3).sum().eq(3).any()
-        if rain_peak >= 4 or code in (65, 82):
-            rain_code = 82 if code in (80, 81, 82) else 65
-        elif persistent_rain:
-            return weather_icon('🌧️', 'Pluie persistante', 'pluie_moderee')
-        elif rain_peak >= 1 and (pd.isna(code) or code in (*dry_codes, 51, 53, 55, 61, 80)):
-            rain_code = 81 if code == 80 else 63
-        else:
-            rain_code = None
-        if rain_code is not None:
-            asset, label = DAY_PERIOD_ICONS[rain_code]
-            return weather_icon('🌧️', label, asset, with_sun=clear_spells)
+        rain_icon = day_rain_icon(amounts, start, end, with_sun=clear_spells)
+        if rain_icon is not None:
+            return rain_icon
     if full_period and not station_style and (pd.isna(code) or code in dry_codes):
         if weather_codes.isin(DAY_RAIN_CODES).any() or any(
             model_forecasts_rain(frame, start, end) for frame in model_frames
