@@ -108,7 +108,7 @@ def whole_degrees(value):
     return f'{rounded} °C'
 
 
-def weather_icon(symbol, label, asset=None, *, with_sun=False, faint_sun=False):
+def weather_icon(symbol, label, asset=None, *, with_sun=False, faint_sun=False, with_moon=False):
     title = html.escape(label)
     partly_cloudy = asset == 'partiellement_nuageux'
     if partly_cloudy:
@@ -138,6 +138,11 @@ def weather_icon(symbol, label, asset=None, *, with_sun=False, faint_sun=False):
         )
         if with_sun:
             title += ' et éclaircies'
+    elif with_moon:
+        symbol = (
+            '<span class="moon-cloud larger-cloud" aria-hidden="true">'
+            f'<span>🌙</span><span style="width:78%;height:65%">{symbol}</span></span>'
+        )
     elif faint_sun:
         symbol = (
             '<span class="weather-faint-sun" aria-hidden="true">'
@@ -336,7 +341,7 @@ def model_forecasts_rain(frame, start, end):
     ).any()
 
 
-def day_rain_icon(amounts, start, end, *, with_sun=False):
+def day_rain_icon(amounts, start, end, *, with_sun=False, night=False):
     """Describe the form and intensity of rain during a card's full period."""
     hour = pd.Timedelta(hours=1)
     amounts = amounts.reindex(pd.date_range(start + hour, end, freq=hour))
@@ -370,13 +375,14 @@ def day_rain_icon(amounts, start, end, *, with_sun=False):
         elif rain_label == 'forte':
             label = 'Pluie continue, parfois forte'
         return weather_icon('🌧️', label, asset)
-    if shower_hours.sum() > rain_hours.sum():
+    is_showers = shower_hours.sum() > rain_hours.sum()
+    if is_showers:
         label = f'Averses {shower_label}'
     elif shower_hours.any() and shower_hours.sum() == rain_hours.sum():
         label = 'Pluie et averses'
     else:
         label = f'Pluie {rain_label} par moments'
-    return weather_icon('🌧️', label, asset, with_sun=with_sun)
+    return weather_icon('🌧️', label, asset, with_sun=with_sun, with_moon=night and is_showers)
 
 
 def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representative=False,
@@ -407,7 +413,7 @@ def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representati
             and (pd.isna(code) or code in dry_codes or code in DAY_RAIN_CODES)
             and not weather_codes.isin((*FREEZING_CODES, 71, 73, 75, 77, 85, 86, 95, 96, 99)).any()):
         amounts = preceding_hour_values(hours, start, end)
-        rain_icon = day_rain_icon(amounts, start, end, with_sun=clear_spells)
+        rain_icon = day_rain_icon(amounts, start, end, with_sun=clear_spells, night=night)
         if rain_icon is not None:
             return rain_icon
     if full_period and not station_style and (pd.isna(code) or code in dry_codes):
