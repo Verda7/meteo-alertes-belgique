@@ -360,6 +360,21 @@ def period_summary_icon(hours, start, end, sunrise, sunset, fog, *, representati
         sunshine = sunshine_seconds(hours, lit_start, lit_end)
         model_agreement = full_period and models_agree_on_clear_spells(model_frames, lit_start, lit_end)
         clear_spells = full_period and (sunshine >= 30 * 60 or model_agreement)
+    if (full_period and not station_style
+            and (pd.isna(code) or code in dry_codes or code in DAY_RAIN_CODES)
+            and not weather_codes.isin((*FREEZING_CODES, 71, 73, 75, 77, 85, 86, 95, 96, 99)).any()):
+        amounts = preceding_hour_values(hours, start, end)
+        snow = amounts.get('snow', pd.Series(0, index=amounts.index))
+        rain_peak = amounts['rain'].where(~snow.ge(0.1)).max()
+        # Use the same hourly intensity thresholds as the weekly summary.
+        rain_code = None
+        if rain_peak >= 4 and code not in (65, 82):
+            rain_code = 82 if code in (80, 81) else 65
+        elif rain_peak >= 1 and (pd.isna(code) or code in (*dry_codes, 51, 53, 55, 61, 80)):
+            rain_code = 81 if code == 80 else 63
+        if rain_code is not None:
+            asset, label = DAY_PERIOD_ICONS[rain_code]
+            return weather_icon('🌧️', label, asset, with_sun=clear_spells)
     if full_period and not station_style and (pd.isna(code) or code in dry_codes):
         if weather_codes.isin(DAY_RAIN_CODES).any() or any(
             model_forecasts_rain(frame, start, end) for frame in model_frames
