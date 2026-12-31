@@ -558,7 +558,10 @@ def render_day(week, now, latitude, longitude, frames, *, night_models=(), perio
                 temperature, feel = period_model_minima(period_models, start, end, (temperature, feel))
 
         agreement_hours = fog_agreement[(fog_agreement >= start) & (fog_agreement < end)]
-        if agreement_hours.isin(agreement_hours + hour).any():
+        snow_icon = day_snow_icon(week, start, end, sunrise, sunset, frames)
+        if snow_icon is not None:
+            icon = snow_icon
+        elif agreement_hours.isin(agreement_hours + hour).any():
             icon = fog_icon()
         else:
             icon = period_summary_icon(week, start, end, sunrise, sunset, fog,
@@ -635,11 +638,12 @@ def sunshine_seconds(hours, start, end):
     return sunshine
 
 
-def snow_precipitation_icon(*, mixed=False, with_sun=False):
+def snow_precipitation_icon(*, mixed=False, with_sun=False, with_moon=False,
+                            flakes=3, label=None):
     asset, ratio = ('eclaircies_pluie', '199/167') if with_sun else ('pluie_faible', '177/114')
     artwork = station_icon(asset)
     snowflake = (
-        '<span style="width:29%;height:100%;'
+        f'<span style="width:{min(29, 90 / flakes):g}%;height:100%;'
         'background:linear-gradient(90deg,transparent 39%,#d1efff 39% 61%,transparent 61%),'
         'linear-gradient(30deg,transparent 39%,#d1efff 39% 61%,transparent 61%),'
         'linear-gradient(150deg,transparent 39%,#d1efff 39% 61%,transparent 61%)"></span>'
@@ -655,14 +659,73 @@ def snow_precipitation_icon(*, mixed=False, with_sun=False):
         f'<img src="data:image/png;base64,{artwork}" alt="" style="display:block">'
         f'{drop_cover}'
         '<span style="position:absolute;top:100%;left:26%;width:55%;height:20%;'
-        'display:flex;align-items:center;justify-content:space-between">'
-        f'{snowflake * 3}</span></span>'
+        f'display:flex;align-items:center;justify-content:{"center" if flakes == 1 else "space-between"}">'
+        f'{snowflake * flakes}</span></span>'
     )
-    if mixed:
-        label = 'Averses de neige fondante et éclaircies' if with_sun else 'Neige fondante'
-    else:
-        label = 'Neige et éclaircies'
+    if label is None:
+        if mixed:
+            label = 'Averses de neige fondante et éclaircies' if with_sun else 'Neige fondante'
+        else:
+            label = 'Neige et éclaircies'
+    if with_moon:
+        symbol = (
+            '<span aria-hidden="true" style="position:relative;display:block;width:100%;height:100%">'
+            '<span style="position:absolute;top:0;left:0;font-size:.58em">🌙</span>'
+            f'<span style="position:absolute;right:0;bottom:15%;width:81%">{symbol}</span>'
+            '</span>'
+        )
     return weather_icon(symbol, label)
+
+
+def day_snow_icon(hours, start, end, sunrise, sunset, model_frames=()):
+    """Snow and mixed precipitation in the full six-hour forecast card."""
+    codes = hours.loc[(hours.index >= start) & (hours.index < end), 'code']
+    # Preserve the existing priority for thunderstorms and freezing precipitation.
+    if codes.ge(95).any() or codes.isin(FREEZING_CODES).any():
+        return None
+
+    amounts = preceding_hour_values(hours, start, end)
+    snow = amounts.get('snow', pd.Series(float('nan'), index=amounts.index))
+    liquid = amounts.reindex(columns=['liquid', 'showers']).sum(axis=1, min_count=1)
+    snow_codes = (71, 73, 75, 77, 85, 86)
+    if not codes.isin(snow_codes).any() and not snow.sum() >= 0.1:
+        return None
+
+    # As in the seven-day summary, liquid and snow must occur in the same hour.
+    mixed = (liquid.ge(0.05) & snow.ge(0.1)).any()
+    # Local display thresholds (cm of snowfall per hour); WMO codes also
+    # retain the reported intensity when snowfall amounts are missing.
+    peak = snow.max()
+    if codes.isin((75, 86)).any() or peak >= 2:
+        intensity, flakes = 'forte', 5
+    elif codes.eq(73).any() or peak >= 0.5:
+        intensity, flakes = 'modérée', 3
+    else:
+        intensity, flakes = 'faible', 1
+
+    lit_start, lit_end = max(start, sunrise), min(end, sunset)
+    with_sun = lit_start < lit_end and (
+        sunshine_seconds(hours, lit_start, lit_end) >= 30 * 60
+        or models_agree_on_clear_spells(model_frames, lit_start, lit_end)
+    )
+    # A moon indicates clear intervals after sunset or before sunrise,
+    # never simply the fact that the card is a night card.
+    dark_codes = codes[(codes.index < sunrise) | (codes.index >= sunset)]
+    with_moon = not with_sun and dark_codes.isin((0, 1, 2)).sum() >= 2
+    showers = codes.isin((85, 86)).any() or with_sun or with_moon
+
+    if mixed:
+        label = 'Averses de neige fondante' if showers else 'Neige fondante'
+    elif showers:
+        label = 'Averses de neige ' + {'faible': 'faibles', 'modérée': 'modérées', 'forte': 'fortes'}[intensity]
+    else:
+        label = f'Neige {intensity}'
+    if with_sun:
+        label += ' et éclaircies'
+    elif with_moon:
+        label += ' et éclaircies nocturnes'
+    return snow_precipitation_icon(mixed=mixed, with_sun=with_sun, with_moon=with_moon,
+                                  flakes=3 if mixed else flakes, label=label)
 
 
 def summary_period_icon(hours, start, end, sunrise, sunset, fog):
