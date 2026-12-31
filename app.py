@@ -1508,7 +1508,7 @@ def render_snow_maps(directory: Path) -> None:
         st.info('Aucune carte disponible.')
 
     for valid_at, chart in sorted(charts):
-        label = f'{valid_at:%d/%m/%Y à %H h %M} (heure belge)'
+        label = f'{valid_at:%d/%m/%Y à %H h %M}'
         st.markdown(f'**{label}**')
         render_synoptic_zoom(
             chart.read_bytes(), key=f'snow_zoom_{chart.stem}', label=label,
