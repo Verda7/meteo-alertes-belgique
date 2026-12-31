@@ -929,10 +929,10 @@ def locality_suggestions(query):
 hero = st.empty()
 (
     day_tab, forecast_tab, summary_tab, graphs_tab, live_tab, radar_tab,
-    public_tab, vigilance_tab, irm_tab,
+    public_tab, snow_tab, vigilance_tab, irm_tab,
 ) = st.tabs(
     ['🏠 Jour', 'Prévisions', '🗓️ Résumé 7j', '📈 Graphiques',
-     'En direct', 'Radar pluie', 'Avertissements', 'Vigilance locale', 'Alertes IRM']
+     'En direct', 'Radar pluie', 'Avertissements', 'Neige', 'Vigilance locale', 'Alertes IRM']
 )
 
 day_content = day_tab.empty()
@@ -1440,6 +1440,11 @@ window.addEventListener("message",function(e){
   if(e.source!==window.parent||!e.data||e.data.type!=="streamlit:render")return;
   var args=e.data.args||{}, data=args.image;
   if(typeof data!=="string"||!data.length)return;
+  if(typeof args.label==="string"&&args.label){
+    surface.setAttribute("aria-label",args.label);
+    if(!ctx)image.alt=args.label;
+    view.setAttribute("aria-label",args.label+". Écartez deux doigts pour zoomer ou touchez deux fois.");
+  }
   // Le serveur fournit exclusivement les octets PNG de la carte validée.
   if(args.map_id!==currentImage){
     currentImage=args.map_id;scale=1;offsetX=offsetY=0;touchMode=null;activeTouches=[];touchTap=null;lastTap=null;
@@ -1457,7 +1462,10 @@ setFrameHeight();
     return str(directory)
 
 
-def render_synoptic_zoom(image_bytes: bytes) -> None:
+def render_synoptic_zoom(
+    image_bytes: bytes, *, key: str = 'meteo_reves_synoptic_photos_viewer',
+    label: str | None = None,
+) -> None:
     """Zoom tactile indépendant du bulletin, sans barre de commandes."""
     import base64
     import hashlib
@@ -1467,9 +1475,40 @@ def render_synoptic_zoom(image_bytes: bytes) -> None:
     viewer(
         image=base64.b64encode(image_bytes).decode('ascii'),
         map_id=hashlib.sha256(image_bytes).hexdigest(),
-        key='meteo_reves_synoptic_photos_viewer',
+        label=label,
+        key=key,
         default=None,
     )
+
+
+@st.dialog('Estimation de la hauteur de neige au sol', width='large')
+def show_snow_map(chart: Path, label: str) -> None:
+    st.caption(label)
+    render_synoptic_zoom(chart.read_bytes(), key=f'snow_zoom_{chart.stem}', label=label)
+
+
+def render_snow_maps(directory: Path) -> None:
+    charts = []
+    for chart in directory.glob('Neige_*.png'):
+        match = re.fullmatch(r'Neige_(\d{4}-\d{2}-\d{2})_(\d{2})h(\d{2})\.png', chart.name)
+        if match is None or not chart.is_file():
+            continue
+        try:
+            valid_at = datetime.fromisoformat(f'{match[1]}T{match[2]}:{match[3]}')
+        except ValueError:
+            continue
+        charts.append((valid_at, chart))
+
+    st.subheader('Estimation de la hauteur de neige au sol')
+    if not charts:
+        st.info('Aucune carte disponible.')
+
+    for valid_at, chart in sorted(charts):
+        label = f'{valid_at:%d/%m/%Y à %H h %M} (heure belge)'
+        st.markdown(f'**{label}**')
+        st.image(str(chart), use_container_width=True)
+        if st.button('Agrandir la carte', key=f'open_{chart.stem}'):
+            show_snow_map(chart, label)
 
 
 def style_forecast_trend_bars(forecast_text: str) -> str:
@@ -1578,6 +1617,9 @@ with radar_tab:
         'lang': 'fr', 'language': 'fr', 'timeZone': 'Europe/Brussels',
     }, safe=',')
     iframe(f'https://radar.wo-cloud.com/desktop/wr/interactive?{radar_query}', height=650)
+
+with snow_tab:
+    render_snow_maps(Path(__file__).with_name('cartes_neige'))
 
 with vigilance_tab:
     st.markdown('<div class="section">Vue d’ensemble</div>',unsafe_allow_html=True)
