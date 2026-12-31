@@ -1237,6 +1237,10 @@ html,body{width:100%;margin:0;padding:0;overflow:hidden;background:transparent}
   -webkit-user-select:none;-webkit-user-drag:none;-webkit-touch-callout:none}
 #map [hidden]{display:none!important}
 #map img:not([src]){visibility:hidden}
+html.snow-gallery,html.snow-gallery body{overflow:visible}
+html.snow-gallery #map:not(.zoomed){touch-action:pan-y;overscroll-behavior:auto}
+html.snow-gallery #map:not(.zoomed) canvas,
+html.snow-gallery #map:not(.zoomed) img{touch-action:auto}
 </style>
 </head>
 <body>
@@ -1248,6 +1252,7 @@ html,body{width:100%;margin:0;padding:0;overflow:hidden;background:transparent}
 (function(){
 "use strict";
 var view=document.getElementById("map"), image=document.getElementById("image"), surface=document.getElementById("surface");
+var allowPageScroll=false;
 var ctx=surface.getContext("2d",{alpha:false}), drawPending=false;
 // In the unlikely event that Canvas is unavailable, the original image is laid out
 // at the actual zoomed dimensions (never magnified using a CSS transform).
@@ -1344,15 +1349,16 @@ function onTap(p){
 function prevent(e){if(e.cancelable)e.preventDefault();}
 function touchStart(e){
   lastTouchAt=Date.now();
-  prevent(e); 
   activeTouches=touches(e);
+  if(!allowPageScroll||scale>1||activeTouches.length>=2)prevent(e);
   if(activeTouches.length===1)touchTap={id:activeTouches[0].id,p:activeTouches[0].p,time:Date.now()};
   else touchTap=null;
   configureGesture();
 }
 function touchMove(e){
-  lastTouchAt=Date.now();prevent(e);
+  lastTouchAt=Date.now();
   activeTouches=touches(e);
+  if(!allowPageScroll||scale>1||activeTouches.length>=2)prevent(e);
   if(touchTap&&activeTouches.length===1&&distance(touchTap.p,activeTouches[0].p)>9){touchTap=null;lastTap=null;}
   if(activeTouches.length>=2){
     if(!touchMode||touchMode.type!=="pinch")configureGesture();
@@ -1371,7 +1377,8 @@ function touchMove(e){
   }
 }
 function touchEnd(e){
-  lastTouchAt=Date.now();prevent(e);
+  lastTouchAt=Date.now();
+  if(!allowPageScroll||scale>1||activeTouches.length>=2)prevent(e);
   var ended=Array.prototype.map.call(e.changedTouches,function(t){return {id:t.identifier,p:point(t)};});
   activeTouches=touches(e);
   if(!activeTouches.length&&touchTap&&e.type!=="touchcancel"){
@@ -1414,7 +1421,7 @@ function endMouse(e){if(mouseDrag&&mouseDrag.id===e.pointerId){mouseDrag=null;vi
 view.addEventListener("pointerup",endMouse);view.addEventListener("pointercancel",endMouse);view.addEventListener("lostpointercapture",endMouse);
 view.addEventListener("dblclick",function(e){if(Date.now()-lastTouchAt>700)zoomTo(scale>1.01?1:2.5,point(e));});
 view.addEventListener("wheel",function(e){
-  if(e.ctrlKey||e.metaKey||scale>1){prevent(e);zoomTo(scale*Math.exp(-e.deltaY*.008),point(e));}
+  if(e.ctrlKey||e.metaKey||(!allowPageScroll&&scale>1)){prevent(e);zoomTo(scale*Math.exp(-e.deltaY*.008),point(e));}
 },{passive:false});
 view.addEventListener("keydown",function(e){
   var middle={x:view.clientWidth/2,y:view.clientHeight/2};
@@ -1440,6 +1447,8 @@ window.addEventListener("message",function(e){
   if(e.source!==window.parent||!e.data||e.data.type!=="streamlit:render")return;
   var args=e.data.args||{}, data=args.image;
   if(typeof data!=="string"||!data.length)return;
+  allowPageScroll=args.allow_page_scroll===true;
+  document.documentElement.classList.toggle("snow-gallery",allowPageScroll);
   if(typeof args.label==="string"&&args.label){
     surface.setAttribute("aria-label",args.label);
     if(!ctx)image.alt=args.label;
@@ -1464,7 +1473,7 @@ setFrameHeight();
 
 def render_synoptic_zoom(
     image_bytes: bytes, *, key: str = 'meteo_reves_synoptic_photos_viewer',
-    label: str | None = None,
+    label: str | None = None, allow_page_scroll: bool = False,
 ) -> None:
     """Zoom tactile indépendant du bulletin, sans barre de commandes."""
     import base64
@@ -1476,15 +1485,10 @@ def render_synoptic_zoom(
         image=base64.b64encode(image_bytes).decode('ascii'),
         map_id=hashlib.sha256(image_bytes).hexdigest(),
         label=label,
+        allow_page_scroll=allow_page_scroll,
         key=key,
         default=None,
     )
-
-
-@st.dialog('Estimation de la hauteur de neige au sol', width='large')
-def show_snow_map(chart: Path, label: str) -> None:
-    st.caption(label)
-    render_synoptic_zoom(chart.read_bytes(), key=f'snow_zoom_{chart.stem}', label=label)
 
 
 def render_snow_maps(directory: Path) -> None:
@@ -1506,9 +1510,10 @@ def render_snow_maps(directory: Path) -> None:
     for valid_at, chart in sorted(charts):
         label = f'{valid_at:%d/%m/%Y à %H h %M} (heure belge)'
         st.markdown(f'**{label}**')
-        st.image(str(chart), use_container_width=True)
-        if st.button('Agrandir la carte', key=f'open_{chart.stem}'):
-            show_snow_map(chart, label)
+        render_synoptic_zoom(
+            chart.read_bytes(), key=f'snow_zoom_{chart.stem}', label=label,
+            allow_page_scroll=True,
+        )
 
 
 def style_forecast_trend_bars(forecast_text: str) -> str:
