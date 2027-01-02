@@ -1569,7 +1569,9 @@ def render_public_forecast(forecast_text: str) -> None:
         return
 
     # La carte PNG doit être déposée à la racine du dépôt (ou dans cartes_synoptiques).
-    name = f'Carte_Meteo_Reves_{today:%Y-%m-%d}_12h00.png'
+    # Échéance commune des modèles : 12h00 UTC, soit 13h00 CET / 14h00 CEST.
+    chart_time = datetime(today.year, today.month, today.day, 12, tzinfo=timezone.utc).astimezone(BELGIAN_TIME)
+    name = f'Carte_Meteo_Reves_{chart_time:%Y-%m-%d_%Hh%M}.png'
     directory = Path(__file__).resolve().parent
     chart = next((p for p in (directory / name, directory / 'cartes_synoptiques' / name)
                   if p.is_file()), None)
