@@ -150,10 +150,6 @@ CSS = '''
 .day-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .day-card{border-radius:18px;padding:13px}
 .day-card b{display:block;font-size:16px}.day-card strong{display:block;font-size:22px;margin-top:7px}
-.temperature-map{max-width:900px;margin:auto;overflow:auto;max-height:72vh;overscroll-behavior:contain}
-.temperature-map img{display:block;max-width:none;height:auto}
-.temperature-map.is-fit{max-height:none;overflow:visible}
-.temperature-map.is-fit img{max-height:72vh;object-fit:contain}
 .forecast-day{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));align-items:center;
     background:linear-gradient(115deg,#153b78,#12274b);color:white;border:1px solid #648cc189;
     border-radius:16px;padding:12px;margin-bottom:6px;text-align:center;font-size:14px;gap:8px}
@@ -1174,14 +1170,9 @@ with day_alerts:
 def render_live_media():
     minute = int(pd.Timestamp.now(tz=TZ).timestamp()) // 60
     st.subheader('Températures mesurées en Belgique')
-    zoom = st.select_slider('Zoom de la carte', options=[100, 125, 150, 200, 250, 300],
-                            value=100, format_func=lambda value: f'{value} %', key='temperature_zoom')
-    map_class = 'temperature-map is-fit' if zoom == 100 else 'temperature-map'
-    st.markdown(
-        f'<div class="{map_class}" tabindex="0" role="region" aria-label="Carte des températures">'
-        f'<img src="{TEMPERATURE_MAP}?minute={minute}" alt="Températures mesurées en Belgique" '
-        f'loading="lazy" style="width:{zoom}%"></div>',
-        unsafe_allow_html=True,
+    render_map_zoom(
+        f'{TEMPERATURE_MAP}?minute={minute}', key='temperature_map_viewer',
+        label='Températures mesurées en Belgique', allow_page_scroll=True,
     )
     st.subheader('Webcam de Rèves')
     st.markdown(
@@ -1192,9 +1183,6 @@ def render_live_media():
     st.caption('[Carte des températures](https://meteo-be.net/en/map-temperatures-in-belgium) · '
                '[Webcam de Rèves](https://reves.meteo-be.net/) · Meteo-BE.net / BMCB')
 
-
-with live_tab:
-    render_live_media()
 
 def remove_temperature_frame(forecast_text: str) -> str:
     """Retirer le cadre de la rubrique Températures, sans toucher aux cumuls ni à la tendance."""
@@ -1259,7 +1247,7 @@ var ctx=surface.getContext("2d",{alpha:false}), drawPending=false;
 if(!ctx){surface.hidden=true;image.hidden=false;image.removeAttribute("aria-hidden");image.alt="Carte synoptique européenne à 12h00";}
 var scale=1, offsetX=0, offsetY=0, baseW=0, baseH=0, mapRatio=16/9;
 var activeTouches=[], touchMode=null, touchTap=null, lastTap=null, lastTouchAt=-Infinity;
-var mouseDrag=null, safariGesture=null, currentImage=null, lastHeight=-1;
+var mouseDrag=null, safariGesture=null, currentImage=null, currentSource=null, lastHeight=-1;
 var MAX=30;
 function clamp(v,min,max){return Math.max(min,Math.min(max,v));}
 function post(type,data){
@@ -1445,8 +1433,8 @@ window.addEventListener("resize",measure);
 if("ResizeObserver" in window)new ResizeObserver(measure).observe(view);
 window.addEventListener("message",function(e){
   if(e.source!==window.parent||!e.data||e.data.type!=="streamlit:render")return;
-  var args=e.data.args||{}, data=args.image;
-  if(typeof data!=="string"||!data.length)return;
+  var args=e.data.args||{}, source=args.source;
+  if(typeof source!=="string"||!source.length)return;
   allowPageScroll=args.allow_page_scroll===true;
   document.documentElement.classList.toggle("snow-gallery",allowPageScroll);
   if(typeof args.label==="string"&&args.label){
@@ -1454,11 +1442,10 @@ window.addEventListener("message",function(e){
     if(!ctx)image.alt=args.label;
     view.setAttribute("aria-label",args.label+". Écartez deux doigts pour zoomer ou touchez deux fois.");
   }
-  // Le serveur fournit exclusivement les octets PNG de la carte validée.
   if(args.map_id!==currentImage){
     currentImage=args.map_id;scale=1;offsetX=offsetY=0;touchMode=null;activeTouches=[];touchTap=null;lastTap=null;
-    image.src="data:image/png;base64,"+data;
   }
+  if(source!==currentSource){currentSource=source;image.src=source;}
   measure();
 });
 post("streamlit:componentReady",{apiVersion:1});
@@ -1471,19 +1458,26 @@ setFrameHeight();
     return str(directory)
 
 
-def render_synoptic_zoom(
-    image_bytes: bytes, *, key: str = 'meteo_reves_synoptic_photos_viewer',
+def render_map_zoom(
+    image: bytes | str, *, key: str = 'meteo_reves_synoptic_photos_viewer',
     label: str | None = None, allow_page_scroll: bool = False,
 ) -> None:
-    """Zoom tactile indépendant du bulletin, sans barre de commandes."""
+    """Afficher une carte PNG avec zoom tactile, sans barre de commandes."""
     import base64
     import hashlib
     from streamlit.components.v1 import declare_component
 
     viewer = declare_component('meteo_reves_synoptic_photos', path=_synoptic_touch_frontend())
+    if isinstance(image, bytes):
+        source = 'data:image/png;base64,' + base64.b64encode(image).decode('ascii')
+        map_id = hashlib.sha256(image).hexdigest()
+    else:
+        source = image
+        # La carte en direct garde son zoom quand l’URL est rafraîchie.
+        map_id = key
     viewer(
-        image=base64.b64encode(image_bytes).decode('ascii'),
-        map_id=hashlib.sha256(image_bytes).hexdigest(),
+        source=source,
+        map_id=map_id,
         label=label,
         allow_page_scroll=allow_page_scroll,
         key=key,
@@ -1510,7 +1504,7 @@ def render_snow_maps(directory: Path) -> None:
     for valid_at, chart in sorted(charts):
         label = f'{valid_at:%d/%m/%Y à %H h %M}'
         st.markdown(f'**{label}**')
-        render_synoptic_zoom(
+        render_map_zoom(
             chart.read_bytes(), key=f'snow_zoom_{chart.stem}', label=label,
             allow_page_scroll=True,
         )
@@ -1598,9 +1592,12 @@ def render_public_forecast(forecast_text: str) -> None:
         return
 
     st.html(forecast_text[:heading.start()].rstrip() + '</div>')
-    render_synoptic_zoom(image_bytes)
+    render_map_zoom(image_bytes)
     st.html(root + forecast_text[heading.start():])
 
+
+with live_tab:
+    render_live_media()
 
 with forecast_tab:
     try:
